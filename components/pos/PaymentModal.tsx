@@ -14,6 +14,7 @@ import {
 import {
   formatSpanishDayMonth,
   formatSpanishLongDate,
+  formatoDuracionVerificacion,
   reviewedMovementsNote,
   etiquetaPasoProgreso,
 } from "@/lib/erp/bankPresentation";
@@ -112,6 +113,9 @@ export function PaymentModal({
   const [bankConsultedOn, setBankConsultedOn] = useState<Date | null>(null);
   const [isVerifyingBank, setIsVerifyingBank] = useState(false);
   const [verifyingAmount, setVerifyingAmount] = useState<number>(0);
+  const [bankVerifyStartedAt, setBankVerifyStartedAt] = useState<number | null>(null);
+  const [bankElapsedSeconds, setBankElapsedSeconds] = useState(0);
+  const [bankDurationSeconds, setBankDurationSeconds] = useState<number | null>(null);
   const bankTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // El operador siempre manda: lo que escribió a mano no se pisa con lo del banco.
   const referenceDirtyRef = useRef(false);
@@ -144,6 +148,9 @@ export function PaymentModal({
       setBankConsultedOn(null);
       setIsVerifyingBank(false);
       setVerifyingAmount(0);
+      setBankVerifyStartedAt(null);
+      setBankElapsedSeconds(0);
+      setBankDurationSeconds(null);
       referenceDirtyRef.current = false;
       customerDirtyRef.current = false;
       appliedCandidateRef.current = null;
@@ -256,8 +263,31 @@ export function PaymentModal({
     if (esEstadoFinal(activeBankJob.estado)) {
       clearBankTimeout();
       setIsVerifyingBank(false);
+      if (typeof activeBankJob.duracion_segundos === "number") {
+        setBankDurationSeconds(activeBankJob.duracion_segundos);
+      } else if (bankVerifyStartedAt) {
+        setBankDurationSeconds(
+          Math.max(1, Math.round((Date.now() - bankVerifyStartedAt) / 1000)),
+        );
+      }
     }
-  }, [activeBankJob, aplicarCandidato]);
+  }, [activeBankJob, aplicarCandidato, bankVerifyStartedAt]);
+
+  // Cronómetro en vivo mientras el banco consulta
+  useEffect(() => {
+    if (!isVerifyingBank || !bankVerifyStartedAt) {
+      setBankElapsedSeconds(0);
+      return;
+    }
+    const tick = () => {
+      setBankElapsedSeconds(
+        Math.max(0, Math.floor((Date.now() - bankVerifyStartedAt) / 1000)),
+      );
+    };
+    tick();
+    const id = setInterval(tick, 1000);
+    return () => clearInterval(id);
+  }, [isVerifyingBank, bankVerifyStartedAt]);
 
   // El candidato elegido por el operador gana; el sistema nunca elige solo.
   useEffect(() => {
@@ -289,6 +319,9 @@ export function PaymentModal({
     setBankTimedOut(false);
     setBankConsultedOn(new Date());
     setIsVerifyingBank(true);
+    setBankVerifyStartedAt(Date.now());
+    setBankElapsedSeconds(0);
+    setBankDurationSeconds(null);
     appliedCandidateRef.current = null;
     try {
       const nitter = customerNit.trim();
@@ -1196,7 +1229,7 @@ export function PaymentModal({
                         {etiquetaPasoProgreso(activeBankJob?.resultado?.progreso?.paso)}
                       </span>
                       <span className="font-mono text-xs font-bold text-text-muted">
-                        {activeBankJob?.resultado?.progreso?.pct ?? 15}%
+                        ⏱️ {formatoDuracionVerificacion(bankElapsedSeconds) || "0 s"} · {activeBankJob?.resultado?.progreso?.pct ?? 15}%
                       </span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-alt">
@@ -1347,9 +1380,17 @@ export function PaymentModal({
                           Transferencia confirmada y aplicada
                         </span>
                       </div>
-                      <span className="font-mono text-xs font-bold text-emerald-900">
-                        {resolvedCandidate.referencia}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        {bankDurationSeconds !== null && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800">
+                            ⏱️ Verificado en{" "}
+                            {formatoDuracionVerificacion(bankDurationSeconds)}
+                          </span>
+                        )}
+                        <span className="font-mono text-xs font-bold text-emerald-900">
+                          {resolvedCandidate.referencia}
+                        </span>
+                      </div>
                     </div>
                     <div className="text-xs text-emerald-900">
                       <span>Pagador: <strong>{resolvedCandidate.pagadorNombre}</strong></span>
@@ -1591,7 +1632,7 @@ export function PaymentModal({
                         {etiquetaPasoProgreso(activeBankJob?.resultado?.progreso?.paso)}
                       </span>
                       <span className="font-mono text-xs font-bold text-text-muted">
-                        {activeBankJob?.resultado?.progreso?.pct ?? 15}%
+                        ⏱️ {formatoDuracionVerificacion(bankElapsedSeconds) || "0 s"} · {activeBankJob?.resultado?.progreso?.pct ?? 15}%
                       </span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-alt">
@@ -1724,14 +1765,24 @@ export function PaymentModal({
                     data-testid="bank-verification-confirmation"
                     className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3"
                   >
-                    <div className="flex items-center gap-2">
-                      <span
-                        aria-hidden="true"
-                        className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-sm font-black text-white"
-                      >
-                        ✓
-                      </span>
-                      <p className="text-sm font-bold text-emerald-900">Pago confirmado</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          aria-hidden="true"
+                          className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-600 text-sm font-black text-white"
+                        >
+                          ✓
+                        </span>
+                        <p className="text-sm font-bold text-emerald-900">
+                          Pago confirmado
+                        </p>
+                      </div>
+                      {bankDurationSeconds !== null && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-600/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800">
+                          ⏱️ Verificado en{" "}
+                          {formatoDuracionVerificacion(bankDurationSeconds)}
+                        </span>
+                      )}
                     </div>
                     <dl className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                       <div>

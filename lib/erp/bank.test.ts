@@ -867,4 +867,33 @@ describe("verificaciones guardadas de una venta", () => {
       pct: 65,
     });
   });
+
+  it("getBankVerification incluye timestamps y duracion_segundos del backend", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(200, {
+        job_id: "job-duracion-1",
+        estado: "resuelto",
+        expira_en: new Date(Date.now() + 60_000).toISOString(),
+        creado_en: "2026-11-30T10:00:00Z",
+        actualizado_en: "2026-11-30T10:00:18Z",
+        duracion_segundos: 18,
+        resultado: {
+          candidato: {
+            id: "mov-1",
+            valor: "150000.00",
+            pagadorNombre: "Juan Perez",
+            referencia: "REF123",
+            fecha: "2026-11-30",
+          },
+        },
+      }),
+    );
+
+    const job = await getBankVerification("job-duracion-1");
+
+    expect(job.estado).toBe("resuelto");
+    expect(job.creado_en).toBe("2026-11-30T10:00:00Z");
+    expect(job.actualizado_en).toBe("2026-11-30T10:00:18Z");
+    expect(job.duracion_segundos).toBe(18);
+  });
 });

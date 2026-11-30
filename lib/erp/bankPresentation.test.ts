@@ -3,6 +3,7 @@ import {
   formatBankWindow,
   formatSpanishDayMonth,
   formatSpanishLongDate,
+  formatoDuracionVerificacion,
   reviewedMovementsNote,
   etiquetaPasoProgreso,
   LABELS_POR_PASO,
@@ -46,6 +47,20 @@ describe("presentación de la verificación bancaria", () => {
     expect(etiquetaPasoProgreso(null)).toBe("Consultando el banco…");
     expect(etiquetaPasoProgreso(undefined)).toBe("Consultando el banco…");
     expect(etiquetaPasoProgreso("paso_desconocido")).toBe("Consultando el banco…");
+  });
+
+  it("formatea la duración de verificación en segundos legibles", () => {
+    expect(formatoDuracionVerificacion(undefined)).toBe("");
+    expect(formatoDuracionVerificacion(null)).toBe("");
+    expect(formatoDuracionVerificacion(0)).toBe("");
+    expect(formatoDuracionVerificacion(-5)).toBe("");
+    expect(formatoDuracionVerificacion(14)).toBe("14 s");
+    expect(formatoDuracionVerificacion(1)).toBe("1 s");
+    expect(formatoDuracionVerificacion(59)).toBe("59 s");
+    expect(formatoDuracionVerificacion(60)).toBe("1 min");
+    expect(formatoDuracionVerificacion(74)).toBe("1 min 14 s");
+    expect(formatoDuracionVerificacion(120)).toBe("2 min");
+    expect(formatoDuracionVerificacion(135.4)).toBe("2 min 15 s");
   });
 
   it("calcula el valor a verificar en facturas simples y con pagos mixtos", () => {

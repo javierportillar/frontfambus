@@ -49,6 +49,10 @@ export type EstadoSesion = {
   paso?: string;
   pct?: number;
   error?: string;
+  /** Timestamp de inicio de la verificación (`Date.now()`), para cronómetro en vivo */
+  iniciadoAt?: number;
+  /** Duración total de la verificación en segundos al terminar */
+  duracionSegundos?: number;
   /** Resultado del job, para que el modal lo muestre sin volver a consultar. */
   candidato?: BankCandidato | null;
   candidatos?: BankCandidato[];
@@ -119,14 +123,22 @@ export function useColaVerificacion(
   useEffect(() => {
     if (!activa) return;
     const timer = setTimeout(() => {
-      setSesiones((prev) => ({
-        ...prev,
-        [activa.clave]: {
-          estado: "fallido",
-          jobId: prev[activa.clave]?.jobId ?? null,
-          error: "La consulta tardó demasiado sin respuesta. Se liberó el turno para las siguientes facturas.",
-        },
-      }));
+      setSesiones((prev) => {
+        const ses = prev[activa.clave];
+        const duracion = ses?.iniciadoAt
+          ? Math.max(1, Math.round((Date.now() - ses.iniciadoAt) / 1000))
+          : undefined;
+        return {
+          ...prev,
+          [activa.clave]: {
+            estado: "fallido",
+            jobId: ses?.jobId ?? null,
+            duracionSegundos: duracion,
+            error:
+              "La consulta tardó demasiado sin respuesta. Se liberó el turno para las siguientes facturas.",
+          },
+        };
+      });
       setCola((prev) => prev.filter((p) => p.clave !== activa.clave));
     }, 75_000);
     return () => clearTimeout(timer);
@@ -136,16 +148,23 @@ export function useColaVerificacion(
   // no se deja trancada la cola: se marca fallido y se avanza al siguiente.
   useEffect(() => {
     if (!activa || !pollError) return;
-    setSesiones((prev) => ({
-      ...prev,
-      [activa.clave]: {
-        estado: "fallido",
-        jobId: prev[activa.clave]?.jobId ?? null,
-        error:
-          mensajeDeErrorDeVerificacion(pollError) ??
-          "Se perdió la conexión con el nodo verificador.",
-      },
-    }));
+    setSesiones((prev) => {
+      const ses = prev[activa.clave];
+      const duracion = ses?.iniciadoAt
+        ? Math.max(1, Math.round((Date.now() - ses.iniciadoAt) / 1000))
+        : undefined;
+      return {
+        ...prev,
+        [activa.clave]: {
+          estado: "fallido",
+          jobId: ses?.jobId ?? null,
+          duracionSegundos: duracion,
+          error:
+            mensajeDeErrorDeVerificacion(pollError) ??
+            "Se perdió la conexión con el nodo verificador.",
+        },
+      };
+    });
     setCola((prev) => prev.filter((p) => p.clave !== activa.clave));
   }, [activa, pollError]);
 
@@ -163,7 +182,11 @@ export function useColaVerificacion(
       .then((job) => {
         setSesiones((prev) => ({
           ...prev,
-          [activa.clave]: { estado: "consultando", jobId: job.job_id },
+          [activa.clave]: {
+            estado: "consultando",
+            jobId: job.job_id,
+            iniciadoAt: prev[activa.clave]?.iniciadoAt ?? Date.now(),
+          },
         }));
       })
       .catch((error: unknown) => {
@@ -189,6 +212,23 @@ export function useColaVerificacion(
   useEffect(() => {
     if (!activa || !jobActual) return;
     const progreso = jobActual.resultado?.progreso;
+    const sesionPrevia = sesiones[activa.clave];
+    const iniciadoAt =
+      sesionPrevia?.iniciadoAt ??
+      (jobActual.creado_en ? new Date(jobActual.creado_en).getTime() : Date.now());
+
+    let duracionSegundos = sesionPrevia?.duracionSegundos;
+    if (esEstadoFinal(jobActual.estado)) {
+      if (typeof jobActual.duracion_segundos === "number") {
+        duracionSegundos = jobActual.duracion_segundos;
+      } else if (iniciadoAt) {
+        duracionSegundos = Math.max(
+          1,
+          Math.round((Date.now() - iniciadoAt) / 1000),
+        );
+      }
+    }
+
     setSesiones((prev) => ({
       ...prev,
       [activa.clave]: {
@@ -196,6 +236,9 @@ export function useColaVerificacion(
         jobId: prev[activa.clave]?.jobId ?? jobActual.job_id,
         paso: progreso?.paso ?? prev[activa.clave]?.paso,
         pct: progreso?.pct !== undefined ? progreso.pct : prev[activa.clave]?.pct,
+        iniciadoAt: prev[activa.clave]?.iniciadoAt ?? iniciadoAt,
+        duracionSegundos:
+          duracionSegundos ?? prev[activa.clave]?.duracionSegundos,
         error:
           jobActual.estado === "fallido"
             ? (mensajeDeErrorDeVerificacion(jobActual) ??
@@ -229,7 +272,13 @@ export function useColaVerificacion(
       }
       return {
         ...prev,
-        [pedido.clave]: { estado: "en_cola", jobId: null, error: undefined },
+        [pedido.clave]: {
+          estado: "en_cola",
+          jobId: null,
+          error: undefined,
+          iniciadoAt: undefined,
+          duracionSegundos: undefined,
+        },
       };
     });
     setCola((prev) =>
@@ -240,7 +289,13 @@ export function useColaVerificacion(
   const forzarPrioridad = useCallback((pedido: PedidoVerificacion) => {
     setSesiones((prev) => ({
       ...prev,
-      [pedido.clave]: { estado: "en_cola", jobId: null, error: undefined },
+      [pedido.clave]: {
+        estado: "en_cola",
+        jobId: null,
+        error: undefined,
+        iniciadoAt: undefined,
+        duracionSegundos: undefined,
+      },
     }));
     setCola((prev) => [
       pedido,

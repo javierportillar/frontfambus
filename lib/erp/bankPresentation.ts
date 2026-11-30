@@ -54,6 +54,27 @@ export function reviewedMovementsNote(
   return `${movimientos} movimientos revisados del ${window}`;
 }
 
+/**
+ * Formatea la duración de una verificación en segundos a texto legible para el operador:
+ * - Menos de un minuto: `14 s`
+ * - Un minuto o más: `1 min 14 s` o `1 min`
+ */
+export function formatoDuracionVerificacion(segundos?: number | null): string {
+  if (
+    segundos === null ||
+    segundos === undefined ||
+    !Number.isFinite(segundos) ||
+    segundos <= 0
+  ) {
+    return "";
+  }
+  const sec = Math.round(segundos);
+  if (sec < 60) return `${sec} s`;
+  const mins = Math.floor(sec / 60);
+  const remSec = sec % 60;
+  return remSec > 0 ? `${mins} min ${remSec} s` : `${mins} min`;
+}
+
 /** Etiquetas humanas para cada paso publicado por el scraper. */
 export const LABELS_POR_PASO: Record<string, string> = {
   credencial_lista: "Preparando credencial…",

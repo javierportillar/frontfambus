@@ -189,6 +189,12 @@ export interface BankJobBase {
   job_id: string;
   /** Instante de caducidad del job (ISO 8601). */
   expira_en: string;
+  /** Instante de creación del job (ISO 8601). */
+  creado_en?: string;
+  /** Instante de última actualización del job (ISO 8601). */
+  actualizado_en?: string;
+  /** Duración de la verificación en segundos (calculada en estados terminales). */
+  duracion_segundos?: number;
   /** Código de error del job (sólo en `fallido`). */
   error: string | null;
   /**
@@ -386,6 +392,13 @@ function parseJob(raw: unknown): BankJob {
   const base: BankJobBase = {
     job_id: typeof data.job_id === "string" ? data.job_id : "",
     expira_en: typeof data.expira_en === "string" ? data.expira_en : "",
+    creado_en: typeof data.creado_en === "string" ? data.creado_en : undefined,
+    actualizado_en:
+      typeof data.actualizado_en === "string" ? data.actualizado_en : undefined,
+    duracion_segundos:
+      typeof data.duracion_segundos === "number"
+        ? data.duracion_segundos
+        : undefined,
     error: typeof data.error === "string" ? data.error : null,
     resultado,
   };

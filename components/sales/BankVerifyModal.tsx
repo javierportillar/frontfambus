@@ -1,7 +1,12 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import type { BankCandidato } from "@/lib/erp/bank";
-import { formatSpanishLongDate, LABELS_POR_PASO } from "@/lib/erp/bankPresentation";
+import {
+  formatSpanishLongDate,
+  formatoDuracionVerificacion,
+  LABELS_POR_PASO,
+} from "@/lib/erp/bankPresentation";
 import { formatMoneyFull } from "@/lib/format/currency";
 import type { EstadoSesion } from "@/components/sales/useColaVerificacion";
 
@@ -83,6 +88,27 @@ export function BankVerifyModal({
   const ambiguos: BankCandidato[] =
     sesion?.estado === "ambiguo" ? (sesion.candidatos ?? []) : [];
 
+  const [segundosTranscurridos, setSegundosTranscurridos] = useState(0);
+
+  useEffect(() => {
+    if (!corriendo) {
+      setSegundosTranscurridos(0);
+      return;
+    }
+    const inicio = sesion?.iniciadoAt ?? Date.now();
+    setSegundosTranscurridos(
+      Math.max(0, Math.floor((Date.now() - inicio) / 1000)),
+    );
+
+    const intervalo = setInterval(() => {
+      setSegundosTranscurridos(
+        Math.max(0, Math.floor((Date.now() - inicio) / 1000)),
+      );
+    }, 1000);
+
+    return () => clearInterval(intervalo);
+  }, [corriendo, sesion?.iniciadoAt]);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
@@ -125,9 +151,16 @@ export function BankVerifyModal({
             role="alert"
             className="space-y-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-medium text-rose-950"
           >
-            <p className="font-semibold text-rose-900">
-              {sesion.error ?? "La consulta al banco falló."}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-semibold text-rose-900">
+                {sesion.error ?? "La consulta al banco falló."}
+              </p>
+              {sesion.duracionSegundos !== undefined && (
+                <span className="shrink-0 font-mono text-[11px] text-rose-800/80">
+                  ⏱️ {formatoDuracionVerificacion(sesion.duracionSegundos)}
+                </span>
+              )}
+            </div>
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <button
                 type="button"
@@ -195,14 +228,22 @@ export function BankVerifyModal({
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <p role="status" className="text-xs font-semibold">
-              {sesion?.paso === "esperando_otp"
-                ? "El banco pide un código: ingrésalo en la consola del nodo."
-                : (sesion?.paso && LABELS_POR_PASO[sesion.paso]) ||
-                  ETAPAS[etapaActual]?.label ||
-                  "Consultando el banco…"}
-              <span className="ml-1 font-normal text-text-muted">{pct}%</span>
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p role="status" className="text-xs font-semibold">
+                {sesion?.paso === "esperando_otp"
+                  ? "El banco pide un código: ingrésalo en la consola del nodo."
+                  : (sesion?.paso && LABELS_POR_PASO[sesion.paso]) ||
+                    ETAPAS[etapaActual]?.label ||
+                    "Consultando el banco…"}
+                <span className="ml-1 font-normal text-text-muted">{pct}%</span>
+              </p>
+              <span
+                data-testid="bank-verify-timer"
+                className="shrink-0 font-mono text-xs font-semibold text-text-muted"
+              >
+                ⏱️ {formatoDuracionVerificacion(segundosTranscurridos) || "0 s"}
+              </span>
+            </div>
             <ol className="space-y-0.5 text-[11px] text-text-muted">
               {ETAPAS.map((etapa, i) => (
                 <li
@@ -223,13 +264,21 @@ export function BankVerifyModal({
         )}
 
         {sesion?.estado === "sin_coincidencia" && (
-          <p
+          <div
             role="status"
-            className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs font-medium text-amber-900"
+            className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs font-medium text-amber-900"
           >
-            No entró un pago de {formatMoneyFull(valor)} el{" "}
-            {formatSpanishLongDate(fecha) || fecha}.
-          </p>
+            <p>
+              No entró un pago de {formatMoneyFull(valor)} el{" "}
+              {formatSpanishLongDate(fecha) || fecha}.
+            </p>
+            {sesion.duracionSegundos !== undefined && (
+              <p className="font-mono text-[11px] text-amber-800/80">
+                ⏱️ Tiempo de consulta:{" "}
+                {formatoDuracionVerificacion(sesion.duracionSegundos)}
+              </p>
+            )}
+          </div>
         )}
 
         {ambiguos.length > 0 && (
@@ -237,7 +286,14 @@ export function BankVerifyModal({
             role="status"
             className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs font-medium text-amber-900"
           >
-            <p>El banco encontró varios pagos con este valor:</p>
+            <div className="flex items-center justify-between gap-2">
+              <p>El banco encontró varios pagos con este valor:</p>
+              {sesion?.duracionSegundos !== undefined && (
+                <span className="shrink-0 font-mono text-[11px] text-amber-800/80">
+                  ⏱️ {formatoDuracionVerificacion(sesion.duracionSegundos)}
+                </span>
+              )}
+            </div>
             <ul className="space-y-1">
               {ambiguos.map((item) => (
                 <li key={item.id} className="rounded-lg bg-surface p-2">
@@ -262,7 +318,20 @@ export function BankVerifyModal({
             data-testid="bank-verify-confirmation"
             className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-950"
           >
-            <p className="text-sm font-bold text-emerald-900">Pago encontrado</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-emerald-900">
+                Pago encontrado
+              </p>
+              {sesion?.duracionSegundos !== undefined && (
+                <span
+                  data-testid="bank-verify-duracion"
+                  className="inline-flex items-center gap-1 rounded-md bg-emerald-600/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800"
+                >
+                  ⏱️ Verificado en{" "}
+                  {formatoDuracionVerificacion(sesion.duracionSegundos)}
+                </span>
+              )}
+            </div>
             <dl className="space-y-1">
               <div>
                 <dt className="text-[10px] font-bold uppercase tracking-wide text-emerald-800/70">
