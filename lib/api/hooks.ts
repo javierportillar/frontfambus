@@ -2813,7 +2813,7 @@ export function useBankVerification(
       revalidateOnReconnect: true,
       refreshWhenHidden: false,
       refreshWhenOffline: false,
-      dedupingInterval: 1_000,
+      dedupingInterval: 0,
       keepPreviousData: true,
       shouldRetryOnError: true,
       errorRetryCount: 3,

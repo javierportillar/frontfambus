@@ -331,11 +331,23 @@ function parseCandidato(raw: unknown): BankCandidato {
   return candidato;
 }
 
+function parseProgreso(raw: unknown): BankProgreso | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (typeof raw.paso === "string" && typeof raw.pct === "number") {
+    return { paso: raw.paso, pct: raw.pct };
+  }
+  return undefined;
+}
+
 function parseResultado(raw: unknown): BankJobResultado | null {
   if (!isRecord(raw)) return null;
   const resultado: BankJobResultado = {
     candidato: raw.candidato ? parseCandidato(raw.candidato) : null,
   };
+  const progreso = parseProgreso(raw.progreso);
+  if (progreso) {
+    resultado.progreso = progreso;
+  }
   if (isRecord(raw.ventana)) {
     resultado.ventana = {
       desde: String(raw.ventana.desde ?? ""),
@@ -370,13 +382,14 @@ function esVencido(expiraEn: string): boolean {
 function parseJob(raw: unknown): BankJob {
   const data = isRecord(raw) ? raw : {};
   const estadoCrudo = typeof data.estado === "string" ? data.estado : "fallido";
+  const resultado = parseResultado(data.resultado);
   const base: BankJobBase = {
     job_id: typeof data.job_id === "string" ? data.job_id : "",
     expira_en: typeof data.expira_en === "string" ? data.expira_en : "",
     error: typeof data.error === "string" ? data.error : null,
+    resultado,
   };
 
-  const resultado = parseResultado(data.resultado);
   let estado = estadoCrudo as BankJobEstado;
 
   if (!esEstadoFinal(estado) && base.expira_en && esVencido(base.expira_en)) {
@@ -387,9 +400,9 @@ function parseJob(raw: unknown): BankJob {
     return { ...base, estado, resultado };
   }
   if (estado === "en_cola" || estado === "ejecutando" || estado === "esperando_otp") {
-    return { ...base, estado };
+    return { ...base, estado, resultado };
   }
-  return { ...base, estado: estado === "expirado" ? "expirado" : "fallido" };
+  return { ...base, estado: estado === "expirado" ? "expirado" : "fallido", resultado };
 }
 
 function bankHttpError(status: number, body: unknown): Error {

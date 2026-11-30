@@ -842,4 +842,29 @@ describe("verificaciones guardadas de una venta", () => {
       "No se pudo verificar la transferencia.",
     );
   });
+
+  it("getBankVerification incluye resultado.progreso mientras el job está ejecutando", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(200, {
+        job_id: "job-progreso-1",
+        estado: "ejecutando",
+        expira_en: new Date(Date.now() + 60_000).toISOString(),
+        resultado: {
+          progreso: {
+            paso: "cuenta_abierta",
+            pct: 65,
+          },
+        },
+      }),
+    );
+
+    const job = await getBankVerification("job-progreso-1");
+
+    expect(job.estado).toBe("ejecutando");
+    expect(job.resultado).toBeDefined();
+    expect(job.resultado?.progreso).toEqual({
+      paso: "cuenta_abierta",
+      pct: 65,
+    });
+  });
 });

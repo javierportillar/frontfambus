@@ -194,8 +194,8 @@ export function useColaVerificacion(
       [activa.clave]: {
         estado: estadoDeSesion(jobActual.estado),
         jobId: prev[activa.clave]?.jobId ?? jobActual.job_id,
-        paso: progreso?.paso,
-        pct: progreso?.pct,
+        paso: progreso?.paso ?? prev[activa.clave]?.paso,
+        pct: progreso?.pct !== undefined ? progreso.pct : prev[activa.clave]?.pct,
         error:
           jobActual.estado === "fallido"
             ? (mensajeDeErrorDeVerificacion(jobActual) ??
