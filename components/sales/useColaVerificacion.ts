@@ -185,6 +185,11 @@ export function useColaVerificacion(
           [activa.clave]: {
             estado: "consultando",
             jobId: job.job_id,
+            paso: job.resultado?.progreso?.paso ?? prev[activa.clave]?.paso,
+            pct:
+              job.resultado?.progreso?.pct !== undefined
+                ? job.resultado.progreso.pct
+                : prev[activa.clave]?.pct,
             iniciadoAt: prev[activa.clave]?.iniciadoAt ?? Date.now(),
           },
         }));
@@ -265,8 +270,9 @@ export function useColaVerificacion(
       if (
         existente &&
         existente.estado !== "fallido" &&
-        existente.estado !== "expirado" &&
-        existente.estado !== "sin_coincidencia"
+        existente.estado !== "sin_coincidencia" &&
+        existente.estado !== "resuelto" &&
+        existente.estado !== "ambiguo"
       ) {
         return prev;
       }

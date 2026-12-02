@@ -178,7 +178,7 @@ export function PaymentModal({
         setNewSplitReference(refSanitizada);
         setSplitPayments((prev) =>
           prev.map((p) =>
-            p.method === "TRANSFERENCIA" || p.method === "BANCOLOMBIA_QR"
+            p.method === "TRANSFERENCIA"
               ? { ...p, reference: refSanitizada }
               : p
           )
@@ -333,12 +333,12 @@ export function PaymentModal({
         valorAVerificar = montoManual;
       } else if (paymentMode === "VARIAS_FORMAS") {
         const pagoTransferencia = splitPayments.find(
-          (p) => p.method === "TRANSFERENCIA" || p.method === "BANCOLOMBIA_QR"
+          (p) => p.method === "TRANSFERENCIA"
         );
         if (pagoTransferencia && pagoTransferencia.amount > 0) {
           valorAVerificar = pagoTransferencia.amount;
         } else if (
-          (newSplitMethod === "TRANSFERENCIA" || newSplitMethod === "BANCOLOMBIA_QR") &&
+          newSplitMethod === "TRANSFERENCIA" &&
           newSplitAmount > 0
         ) {
           valorAVerificar = newSplitAmount;
@@ -361,7 +361,6 @@ export function PaymentModal({
       setBankStartError("Verificación no disponible");
       setIsVerifyingBank(false);
     }
-  }
   }
 
   // Búsqueda en vivo de clientes por NIT o Nombre
@@ -1118,7 +1117,7 @@ export function PaymentModal({
                               <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-2 py-0.5 font-bold text-emerald-800 border border-emerald-500/20">
                                 ✓ {p.reference}
                               </span>
-                            ) : (p.method === "TRANSFERENCIA" || p.method === "BANCOLOMBIA_QR") ? (
+                            ) : p.method === "TRANSFERENCIA" ? (
                               <button
                                 type="button"
                                 onClick={() => void handleVerificarTransferencia(p.amount)}
@@ -1187,7 +1186,7 @@ export function PaymentModal({
             </div>
 
             {/* Verificación bancaria para la porción de transferencia en pagos divididos */}
-            {(splitPayments.some((p) => p.method === "TRANSFERENCIA" || p.method === "BANCOLOMBIA_QR") ||
+            {(splitPayments.some((p) => p.method === "TRANSFERENCIA") ||
               newSplitMethod === "TRANSFERENCIA") && (
               <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3.5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1199,7 +1198,7 @@ export function PaymentModal({
                         verifyingAmount > 0
                           ? verifyingAmount
                           : (splitPayments.find(
-                              (p) => p.method === "TRANSFERENCIA" || p.method === "BANCOLOMBIA_QR"
+                              (p) => p.method === "TRANSFERENCIA"
                             )?.amount || newSplitAmount)
                       )}
                       )
@@ -1289,7 +1288,7 @@ export function PaymentModal({
                       {formatMoneyFull(
                         verifyingAmount ||
                           (splitPayments.find(
-                            (p) => p.method === "TRANSFERENCIA" || p.method === "BANCOLOMBIA_QR"
+                            (p) => p.method === "TRANSFERENCIA"
                           )?.amount || totals.total)
                       )}{" "}
                       hoy.

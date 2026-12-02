@@ -578,6 +578,7 @@ function pollBankVerification(
 ): Promise<Response> {
   return apiFetch(`${BANK_BASE}/verificaciones/${encodeURIComponent(jobId)}`, {
     method: "GET",
+    cache: "no-store",
     headers: {
       "X-Request-Id": generateRequestId(),
       ...(node ? { [BANK_NODE_HEADER]: node } : {}),

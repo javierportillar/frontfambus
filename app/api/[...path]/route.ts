@@ -254,7 +254,10 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
     }
 
     const cacheControl = resp.headers.get("cache-control");
-    if (cacheControl) {
+    if (isBankJobPoll || isBankCreate) {
+      respHeaders["cache-control"] = "no-store, no-cache, must-revalidate";
+      respHeaders["pragma"] = "no-cache";
+    } else if (cacheControl) {
       respHeaders["cache-control"] = cacheControl;
     }
 

@@ -73,8 +73,6 @@ export function BankVerifyModal({
   onForzar,
   onCancelar,
 }: BankVerifyModalProps): JSX.Element | null {
-  if (!open) return null;
-
   const enCola = sesion?.estado === "en_cola" || (sesion === undefined && posicion !== null && posicion > 1);
   const corriendo =
     sesion?.estado === "consultando" || sesion?.estado === "esperando_otp";
@@ -91,7 +89,7 @@ export function BankVerifyModal({
   const [segundosTranscurridos, setSegundosTranscurridos] = useState(0);
 
   useEffect(() => {
-    if (!corriendo) {
+    if (!open || !corriendo) {
       setSegundosTranscurridos(0);
       return;
     }
@@ -107,7 +105,9 @@ export function BankVerifyModal({
     }, 1000);
 
     return () => clearInterval(intervalo);
-  }, [corriendo, sesion?.iniciadoAt]);
+  }, [open, corriendo, sesion?.iniciadoAt]);
+
+  if (!open) return null;
 
   return (
     <div

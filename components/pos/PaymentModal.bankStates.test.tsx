@@ -278,7 +278,7 @@ describe("PaymentModal · estados de la verificación bancaria", () => {
     clickVerificar();
 
     const mensaje = await screen.findByText(
-      "La verificación tardó demasiado. Volvé a intentar.",
+      "La verificación tardó demasiado tiempo. Vuelve a intentar.",
     );
     expect(mensaje).toBeInTheDocument();
     expect(screen.queryByText(/código:/)).toBeNull();

@@ -488,7 +488,7 @@ describe("PaymentModal · verificación bancaria", () => {
 
     expect(
       await screen.findByText(
-        "La verificación se perdió en el nodo. Volvé a verificar.",
+        "La verificación se perdió en el nodo. Vuelve a verificar.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -558,7 +558,7 @@ describe("PaymentModal · verificación bancaria", () => {
 
     expect(
       await screen.findByText(
-        "La verificación tardó demasiado. Volvé a intentar.",
+        "La verificación tardó demasiado tiempo. Vuelve a intentar.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/código:/)).toBeNull();
