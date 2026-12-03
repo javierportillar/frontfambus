@@ -108,7 +108,7 @@ export function useColaVerificacion(
   const sesionActiva = activa ? sesiones[activa.clave] : undefined;
 
   const { data, error: pollError } = useBankVerification(sesionActiva?.jobId ?? null, {
-    refreshInterval: 1_000,
+    refreshInterval: 600,
   });
 
   // Sólo vale el job de ESTA sesión: el hook conserva el dato anterior entre

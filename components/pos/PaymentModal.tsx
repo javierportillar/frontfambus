@@ -40,7 +40,7 @@ interface PaymentModalProps {
 
 /** TTL del job de verificación: pasado este tiempo no se sondea más. */
 const BANK_VERIFICATION_TIMEOUT_MS = 300_000;
-const BANK_VERIFICATION_POLL_MS = 1_000;
+const BANK_VERIFICATION_POLL_MS = 600;
 
 /** NITs de consumidor final: el backend los oculta y no son señal de match. */
 const NITS_CONSUMIDOR_FINAL = new Set(["222222222", "222222222222"]);
@@ -1228,14 +1228,14 @@ export function PaymentModal({
                         {etiquetaPasoProgreso(activeBankJob?.resultado?.progreso?.paso)}
                       </span>
                       <span className="font-mono text-xs font-bold text-text-muted">
-                        ⏱️ {formatoDuracionVerificacion(bankElapsedSeconds) || "0 s"} · {activeBankJob?.resultado?.progreso?.pct ?? 15}%
+                        ⏱️ {formatoDuracionVerificacion(bankElapsedSeconds) || "0 s"} · {activeBankJob?.resultado?.progreso?.pct ?? 0}%
                       </span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-alt">
                       <div
                         className="h-full rounded-full bg-primary transition-all duration-300"
                         style={{
-                          width: `${activeBankJob?.resultado?.progreso?.pct ?? 15}%`,
+                          width: `${activeBankJob?.resultado?.progreso?.pct ?? 0}%`,
                         }}
                       />
                     </div>
@@ -1283,16 +1283,23 @@ export function PaymentModal({
                     role="status"
                     className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs font-medium text-amber-900"
                   >
-                    <p>
-                      No entró un pago de{" "}
-                      {formatMoneyFull(
-                        verifyingAmount ||
-                          (splitPayments.find(
-                            (p) => p.method === "TRANSFERENCIA"
-                          )?.amount || totals.total)
-                      )}{" "}
-                      hoy.
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p>
+                        No entró un pago de{" "}
+                        {formatMoneyFull(
+                          verifyingAmount ||
+                            (splitPayments.find(
+                              (p) => p.method === "TRANSFERENCIA"
+                            )?.amount || totals.total)
+                        )}{" "}
+                        hoy.
+                      </p>
+                      {bankDurationSeconds !== null && (
+                        <span className="shrink-0 font-mono text-[11px] text-amber-800/80">
+                          ⏱️ {formatoDuracionVerificacion(bankDurationSeconds)}
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => void handleVerificarTransferencia()}
@@ -1308,7 +1315,14 @@ export function PaymentModal({
                     role="status"
                     className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs font-medium text-amber-900"
                   >
-                    <p>El banco encontró varios pagos con este valor. Elige el correcto para aplicarlo:</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p>El banco encontró varios pagos con este valor. Elige el correcto para aplicarlo:</p>
+                      {bankDurationSeconds !== null && (
+                        <span className="shrink-0 font-mono text-[11px] text-amber-800/80">
+                          ⏱️ {formatoDuracionVerificacion(bankDurationSeconds)}
+                        </span>
+                      )}
+                    </div>
                     {ambiguousCandidates.length > 0 ? (
                       <div className="space-y-2">
                         {ambiguousCandidates.map((candidato) => (
@@ -1351,7 +1365,14 @@ export function PaymentModal({
                     role="alert"
                     className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-medium text-rose-900"
                   >
-                    <p>{bankTerminalError}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p>{bankTerminalError}</p>
+                      {bankDurationSeconds !== null && (
+                        <span className="shrink-0 font-mono text-[11px] text-rose-800/80">
+                          ⏱️ {formatoDuracionVerificacion(bankDurationSeconds)}
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => void handleVerificarTransferencia()}
@@ -1631,14 +1652,14 @@ export function PaymentModal({
                         {etiquetaPasoProgreso(activeBankJob?.resultado?.progreso?.paso)}
                       </span>
                       <span className="font-mono text-xs font-bold text-text-muted">
-                        ⏱️ {formatoDuracionVerificacion(bankElapsedSeconds) || "0 s"} · {activeBankJob?.resultado?.progreso?.pct ?? 15}%
+                        ⏱️ {formatoDuracionVerificacion(bankElapsedSeconds) || "0 s"} · {activeBankJob?.resultado?.progreso?.pct ?? 0}%
                       </span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-alt">
                       <div
                         className="h-full rounded-full bg-primary transition-all duration-300"
                         style={{
-                          width: `${activeBankJob?.resultado?.progreso?.pct ?? 15}%`,
+                          width: `${activeBankJob?.resultado?.progreso?.pct ?? 0}%`,
                         }}
                       />
                     </div>
@@ -1687,9 +1708,16 @@ export function PaymentModal({
                     role="status"
                     className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs font-medium text-amber-900"
                   >
-                    <p>
-                      No entró un pago de {formatMoneyFull(verifyingAmount || totals.total)} hoy.
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p>
+                        No entró un pago de {formatMoneyFull(verifyingAmount || totals.total)} hoy.
+                      </p>
+                      {bankDurationSeconds !== null && (
+                        <span className="shrink-0 font-mono text-[11px] text-amber-800/80">
+                          ⏱️ {formatoDuracionVerificacion(bankDurationSeconds)}
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => void handleVerificarTransferencia()}
@@ -1705,7 +1733,14 @@ export function PaymentModal({
                     role="status"
                     className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs font-medium text-amber-900"
                   >
-                    <p>El banco encontró varios pagos con este valor. Elegí el correcto:</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p>El banco encontró varios pagos con este valor. Elegí el correcto:</p>
+                      {bankDurationSeconds !== null && (
+                        <span className="shrink-0 font-mono text-[11px] text-amber-800/80">
+                          ⏱️ {formatoDuracionVerificacion(bankDurationSeconds)}
+                        </span>
+                      )}
+                    </div>
                     {ambiguousCandidates.length > 0 ? (
                       <div className="space-y-2">
                         {ambiguousCandidates.map((candidato) => (
@@ -1748,7 +1783,14 @@ export function PaymentModal({
                     role="alert"
                     className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-medium text-rose-900"
                   >
-                    <p>{bankTerminalError}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p>{bankTerminalError}</p>
+                      {bankDurationSeconds !== null && (
+                        <span className="shrink-0 font-mono text-[11px] text-rose-800/80">
+                          ⏱️ {formatoDuracionVerificacion(bankDurationSeconds)}
+                        </span>
+                      )}
+                    </div>
                     <button
                       type="button"
                       onClick={() => void handleVerificarTransferencia()}
