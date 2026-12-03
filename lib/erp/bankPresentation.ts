@@ -136,15 +136,17 @@ export function valorVerificacionFactura(invoice: InvoiceLike): number {
     return invoice.valor_transferencia;
   }
   if (invoice.pagos && invoice.pagos.length > 0) {
-    const pagoTransferencia = invoice.pagos.find(
-      (p) =>
-        p.es_transferencia ||
-        /transferencia|banco|consignaci[oó]n|nequi|daviplata|qr|f07|f04|f05/i.test(
-          p.nombre_formapago || p.cod_formapago || ""
-        )
-    );
-    if (pagoTransferencia && pagoTransferencia.valor > 0) {
-      return pagoTransferencia.valor;
+    const totalTransferencias = invoice.pagos
+      .filter(
+        (p) =>
+          p.es_transferencia ||
+          /transferencia|banco|consignaci[oó]n|nequi|daviplata|qr|f07|f04|f05/i.test(
+            p.nombre_formapago || p.cod_formapago || ""
+          )
+      )
+      .reduce((sum, p) => sum + (p.valor > 0 ? p.valor : 0), 0);
+    if (totalTransferencias > 0) {
+      return totalTransferencias;
     }
   }
   return invoice.total;
@@ -174,4 +176,49 @@ export function puedeVerificarPago(invoice: InvoiceLike, fechaDia: string | unde
     return true;
   }
   return !/efectivo|contado/i.test(invoice.nombre_formapago ?? "");
+}
+
+export interface FacturaConPagosLike {
+  cod_formapago: string;
+  nombre_formapago: string;
+  pagos?: { cod_formapago: string; nombre_formapago: string }[];
+}
+
+/**
+ * Indica si una factura participa en una forma de pago dada, considerando sus
+ * líneas reales en `pagos` (pagos mixtos) o el código único de cabecera.
+ */
+export function invoiceIncludesFormaPago(
+  invoice: Pick<FacturaConPagosLike, "cod_formapago" | "pagos">,
+  targetCod: string,
+): boolean {
+  if (invoice.pagos && invoice.pagos.length > 0) {
+    return invoice.pagos.some((p) => p.cod_formapago === targetCod);
+  }
+  return invoice.cod_formapago === targetCod;
+}
+
+/**
+ * Extrae el listado único de formas de pago presentes en las facturas,
+ * priorizando los pagos reales desglosados sobre `SIN_COD` de cabecera.
+ */
+export function collectInvoiceFormasPago(
+  invoices: FacturaConPagosLike[],
+): { cod_formapago: string; nombre_formapago: string }[] {
+  const byCode = new Map<string, string>();
+  for (const inv of invoices) {
+    if (inv.pagos && inv.pagos.length > 0) {
+      for (const p of inv.pagos) {
+        if (!byCode.has(p.cod_formapago)) {
+          byCode.set(p.cod_formapago, p.nombre_formapago || p.cod_formapago);
+        }
+      }
+    } else if (!byCode.has(inv.cod_formapago)) {
+      byCode.set(inv.cod_formapago, inv.nombre_formapago || inv.cod_formapago);
+    }
+  }
+  return Array.from(byCode, ([cod_formapago, nombre_formapago]) => ({
+    cod_formapago,
+    nombre_formapago,
+  }));
 }

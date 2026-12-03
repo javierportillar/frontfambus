@@ -719,6 +719,7 @@ export interface CashClosureFormaPago {
 
 export interface CashClosureFactura {
   num_documento: string;
+  cod_clase?: string;
   prefijo: string | null;
   hora: string;
   cliente: string;
@@ -726,6 +727,7 @@ export interface CashClosureFactura {
   cod_formapago: string;
   nombre_formapago: string;
   total: number;
+  pagos?: DayInvoicePayment[];
 }
 
 export interface CashClosureResponse {

@@ -426,5 +426,47 @@ describe("Proxy route · reintento antes de despertar a Render", () => {
     expect(urls.every((u) => !u.includes("api.fragloesja.uk"))).toBe(true);
     expect(urls.length).toBe(2);
   });
+
+  it("POST /api/erp/bank/verificaciones con tenant va directo al nodo local sin tocar Render", async () => {
+    const expiraEn = new Date(Date.now() + 300_000).toISOString();
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          job_id: "job-local-1",
+          estado: "en_cola",
+          expira_en: expiraEn,
+        }),
+        {
+          status: 202,
+          headers: { "content-type": "application/json" },
+        },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const req = new NextRequest("http://localhost/api/erp/bank/verificaciones", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-tenant": "motoshop",
+      },
+      body: JSON.stringify({ valor: "50000.00" }),
+    });
+
+    const res = await POST(req, {
+      params: { path: ["erp", "bank", "verificaciones"] },
+    });
+
+    expect(res.status).toBe(202);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+      `${MOTOSHOP_LOCAL_BASE}/api/erp/bank/verificaciones`,
+    );
+    expect(res.headers.get("x-bank-node")).toBe("motoshop-local");
+    await expect(res.json()).resolves.toMatchObject({
+      job_id: "job-local-1",
+      nodo: "motoshop-local",
+    });
+  });
 });
 

@@ -107,10 +107,13 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
       req.method === "POST" && pathname === BANK_VERIFICACIONES_PATH;
     const isBankJobPoll = req.method === "GET" && BANK_JOB_PATH.test(pathname);
     const esVentaPos = req.method === "POST" && pathname === "/api/pos/sales";
-    // Nodo del negocio para lecturas (métricas, catálogo, listas). Sin tenant
-    // no hay nodo propio: se usa el cascade de siempre.
+    // Nodo del negocio para lecturas (métricas, catálogo, listas) y para
+    // crear verificaciones bancarias: Render no automatiza el banco y pagar su
+    // 503 previo solo agrega latencia antes de caer al nodo local del tenant.
     const nodoLectura =
-      req.method === "GET" && !isBankJobPoll ? resolveTenantNodeBase(tenant) : null;
+      (req.method === "GET" && !isBankJobPoll) || isBankCreate
+        ? resolveTenantNodeBase(tenant)
+        : null;
     const pinnedBase = isBankJobPoll
       ? bankNodeBaseForLabel(req.headers.get("x-bank-node"))
       : null;

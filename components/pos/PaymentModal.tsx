@@ -327,16 +327,16 @@ export function PaymentModal({
       const nitter = customerNit.trim();
       const nombreEsperado = customerName.trim();
 
-      // En pagos múltiples (sgHermes), verificar la porción de transferencia, no el total completo de la factura
+      // En pagos múltiples (sgHermes), verificar la porción total de transferencia, no el total completo de la factura
       let valorAVerificar = totals.total;
       if (typeof montoManual === "number" && montoManual > 0) {
         valorAVerificar = montoManual;
       } else if (paymentMode === "VARIAS_FORMAS") {
-        const pagoTransferencia = splitPayments.find(
-          (p) => p.method === "TRANSFERENCIA"
-        );
-        if (pagoTransferencia && pagoTransferencia.amount > 0) {
-          valorAVerificar = pagoTransferencia.amount;
+        const totalTransferencia = splitPayments
+          .filter((p) => p.method === "TRANSFERENCIA")
+          .reduce((acc, p) => acc + p.amount, 0);
+        if (totalTransferencia > 0) {
+          valorAVerificar = totalTransferencia;
         } else if (
           newSplitMethod === "TRANSFERENCIA" &&
           newSplitAmount > 0
@@ -1197,9 +1197,9 @@ export function PaymentModal({
                       {formatMoneyFull(
                         verifyingAmount > 0
                           ? verifyingAmount
-                          : (splitPayments.find(
-                              (p) => p.method === "TRANSFERENCIA"
-                            )?.amount || newSplitAmount)
+                          : (splitPayments
+                              .filter((p) => p.method === "TRANSFERENCIA")
+                              .reduce((acc, p) => acc + p.amount, 0) || newSplitAmount)
                       )}
                       )
                     </span>

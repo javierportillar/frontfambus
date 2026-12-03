@@ -10,6 +10,8 @@ import {
   diasAtras,
   valorVerificacionFactura,
   puedeVerificarPago,
+  invoiceIncludesFormaPago,
+  collectInvoiceFormasPago,
 } from "./bankPresentation";
 
 describe("presentación de la verificación bancaria", () => {
@@ -218,5 +220,39 @@ describe("presentación de la verificación bancaria", () => {
         fechaVieja
       )
     ).toBe(false);
+  });
+
+  it("filtra y recopila formas de pago reales en facturas mixtas aunque la cabecera sea SIN_COD", () => {
+    const mixta = {
+      total: 75000,
+      cod_formapago: "SIN_COD",
+      nombre_formapago: "Sin clasificar",
+      pagos: [
+        { cod_formapago: "F01", nombre_formapago: "Efectivo", valor: 50000, es_transferencia: false },
+        { cod_formapago: "F05", nombre_formapago: "Consignación", valor: 25000, es_transferencia: true },
+      ],
+    };
+    expect(invoiceIncludesFormaPago(mixta, "F01")).toBe(true);
+    expect(invoiceIncludesFormaPago(mixta, "F05")).toBe(true);
+    expect(invoiceIncludesFormaPago(mixta, "SIN_COD")).toBe(false);
+
+    const formas = collectInvoiceFormasPago([mixta]);
+    expect(formas).toEqual([
+      { cod_formapago: "F01", nombre_formapago: "Efectivo" },
+      { cod_formapago: "F05", nombre_formapago: "Consignación" },
+    ]);
+
+    // Suma múltiples abonos bancarios si no hay valor_transferencia precargado
+    expect(
+      valorVerificacionFactura({
+        total: 100000,
+        cod_formapago: "SIN_COD",
+        pagos: [
+          { cod_formapago: "F01", nombre_formapago: "Efectivo", valor: 40000, es_transferencia: false },
+          { cod_formapago: "F07", nombre_formapago: "Transferencia Banco", valor: 35000, es_transferencia: true },
+          { cod_formapago: "F09", nombre_formapago: "Nequi/Daviplata", valor: 25000, es_transferencia: true },
+        ],
+      })
+    ).toBe(60000);
   });
 });

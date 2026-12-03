@@ -17,7 +17,9 @@ import {
   type VentaVerificada,
 } from "@/lib/erp/bank";
 import {
+  collectInvoiceFormasPago,
   diasAtras,
+  invoiceIncludesFormaPago,
   puedeVerificarPago,
   valorVerificacionFactura,
 } from "@/lib/erp/bankPresentation";
@@ -68,7 +70,9 @@ export function DayDetailContent({ date }: DayDetailContentProps): JSX.Element {
   const facturasFiltradas = useMemo(() => {
     if (!invoices.data) return [];
     if (!filterFormaPago) return invoices.data.invoices;
-    return invoices.data.invoices.filter((inv) => inv.cod_formapago === filterFormaPago);
+    return invoices.data.invoices.filter((inv) =>
+      invoiceIncludesFormaPago(inv, filterFormaPago),
+    );
   }, [invoices.data, filterFormaPago]);
 
   if (!date) {
@@ -296,11 +300,10 @@ function DayContent({
           <p className="py-4 text-sm text-red-600 text-center">No se pudieron cargar las facturas.</p>
         ) : invoices.data && invoices.data.invoices.length > 0 ? (
           <>
-            {/* Filtro por forma de pago */}
+            {/* Filtro por forma de pago (contempla pagos mixtos) */}
             <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
               <span className="text-text-muted">Filtrar por forma de pago:</span>
-              {Array.from(new Set(invoices.data.invoices.map((i) => i.cod_formapago))).map((cod) => {
-                const label = invoices.data!.invoices.find((i) => i.cod_formapago === cod)?.nombre_formapago ?? cod;
+              {collectInvoiceFormasPago(invoices.data.invoices).map(({ cod_formapago: cod, nombre_formapago: label }) => {
                 const active = filterFormaPago === cod;
                 return (
                   <button

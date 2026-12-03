@@ -9,6 +9,7 @@ import {
   type PaymentsVariacionItem,
 } from "@/lib/api/hooks";
 import { formatMoneyFull } from "@/lib/format/currency";
+import { invoiceIncludesFormaPago } from "@/lib/erp/bankPresentation";
 import { Card } from "@/components/ui/Card";
 import { Stat } from "@/components/ui/Stat";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -37,6 +38,42 @@ function monthLabel(yyyyMm: string): string {
   return `${months[idx] ?? m} ${String(y).slice(2)}`;
 }
 
+function FormaPagoCell({
+  factura,
+  codColorMap,
+}: {
+  factura: CashClosureFactura;
+  codColorMap: Record<string, string>;
+}): JSX.Element {
+  if (factura.pagos && factura.pagos.length > 1) {
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {factura.pagos.map((p, idx) => (
+          <span
+            key={`${p.cod_formapago}-${idx}`}
+            className="inline-flex items-center gap-1 rounded-full border border-border bg-surface px-1.5 py-0.5 text-[10px] text-text-secondary"
+          >
+            <span
+              className="inline-block h-2 w-2 rounded-full"
+              style={{ background: codColorMap[p.cod_formapago] ?? "#999" }}
+            />
+            {p.nombre_formapago}: {formatMoneyFull(p.valor)}
+          </span>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs">
+      <span
+        className="inline-block h-2 w-2 rounded-full"
+        style={{ background: codColorMap[factura.cod_formapago] ?? "#999" }}
+      />
+      {factura.nombre_formapago}
+    </span>
+  );
+}
+
 export function CajaTab(): JSX.Element {
   const [date, setDate] = useState<string>(todayIso());
   const [filterForma, setFilterForma] = useState<string | null>(null);
@@ -47,7 +84,7 @@ export function CajaTab(): JSX.Element {
   const facturasFiltradas = useMemo(() => {
     if (!closure.data) return [];
     if (!filterForma) return closure.data.facturas;
-    return closure.data.facturas.filter((f) => f.cod_formapago === filterForma);
+    return closure.data.facturas.filter((f) => invoiceIncludesFormaPago(f, filterForma));
   }, [closure.data, filterForma]);
 
   // Mapeo cod -> color para consistencia entre tabla y stacked bar
@@ -96,12 +133,6 @@ export function CajaTab(): JSX.Element {
             className="mt-1 block rounded-xl border border-border bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
           />
         </label>
-      </div>
-
-      {/* Heads-up sobre limitación */}
-      <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-        ⚠️ Cada factura tiene UN solo código de pago. Si la POS permite pagos partidos
-        (efectivo + tarjeta en una misma factura), el cierre va a tener un delta vs caja física.
       </div>
 
       {/* Cierre de caja */}
@@ -213,10 +244,7 @@ export function CajaTab(): JSX.Element {
                   {
                     header: "Forma de pago",
                     cell: (r: CashClosureFactura) => (
-                      <span className="inline-flex items-center gap-2 text-xs">
-                        <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: codColorMap[r.cod_formapago] ?? "#999" }} />
-                        {r.nombre_formapago}
-                      </span>
+                      <FormaPagoCell factura={r} codColorMap={codColorMap} />
                     ),
                   },
                   { header: "Total", cell: (r: CashClosureFactura) => <span className="font-semibold">{formatMoneyFull(r.total)}</span>, align: "right" },
@@ -247,10 +275,7 @@ export function CajaTab(): JSX.Element {
                   {
                     header: "Forma de pago",
                     cell: (r: CashClosureFactura) => (
-                      <span className="inline-flex items-center gap-1.5 text-xs">
-                        <span className="inline-block h-2 w-2 rounded-full" style={{ background: codColorMap[r.cod_formapago] ?? "#999" }} />
-                        {r.nombre_formapago}
-                      </span>
+                      <FormaPagoCell factura={r} codColorMap={codColorMap} />
                     ),
                   },
                   { header: "Total", cell: (r: CashClosureFactura) => <span className="text-xs font-semibold">{formatMoneyFull(r.total)}</span>, align: "right" },
