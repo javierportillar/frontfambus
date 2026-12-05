@@ -118,8 +118,9 @@ export function useColaVerificacion(
       ? data
       : null;
 
-  // Timeout de seguridad: si un job activo pasa más de 75 s sin terminar, se
-  // aborta y se avanza la cola para no bloquear al resto de facturas.
+  // Timeout de seguridad: si un job activo pasa más de 150 s (2 min 30 s, suficiente
+  // para cubrir el reintento automático de 35 s del nodo tras bloqueo Imperva) sin
+  // terminar, se aborta y se avanza la cola para no bloquear al resto de facturas.
   useEffect(() => {
     if (!activa) return;
     const timer = setTimeout(() => {
@@ -140,7 +141,7 @@ export function useColaVerificacion(
         };
       });
       setCola((prev) => prev.filter((p) => p.clave !== activa.clave));
-    }, 75_000);
+    }, 150_000);
     return () => clearTimeout(timer);
   }, [activa?.clave, sesionActiva?.jobId]);
 
