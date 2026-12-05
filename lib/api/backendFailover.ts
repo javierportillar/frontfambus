@@ -304,13 +304,8 @@ export async function fetchWithFailoverDetailed(
     });
     clearTimeout(timeoutId);
 
-    // If primary returned server error (502, 503, 504), trigger failover cascade
-    if (
-      fallbackUrls.length > 0 &&
-      (primaryResp.status === 502 ||
-        primaryResp.status === 503 ||
-        primaryResp.status === 504)
-    ) {
+    // If primary returned any 5xx error (500, 502, 503, 504, 530), trigger failover cascade
+    if (fallbackUrls.length > 0 && primaryResp.status >= 500) {
       const fallbackResult = await executeFallbackCascade(
         fallbackUrls,
         normalizedPath,

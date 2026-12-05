@@ -149,6 +149,35 @@ describe("fetchWithFailover", () => {
     expect(mockFetch.mock.calls[2]?.[0]).toBe(`${MASVITAL_LOCAL_BASE}/api/health`);
   });
 
+  it("fails over to MotoShop node when primary responds with 500 Internal Server Error", async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response("Internal Server Error", {
+          status: 500,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ access_token: "tok" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    global.fetch = mockFetch;
+
+    const result = await fetchWithFailover("/api/auth/login", {
+      method: "POST",
+    });
+
+    expect(result.isFallback).toBe(true);
+    expect(result.activeNode.id).toBe("motoshop");
+    expect(result.resp.status).toBe(200);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch.mock.calls[0]?.[0]).toBe(`${PRIMARY_API_BASE}/api/auth/login`);
+    expect(mockFetch.mock.calls[1]?.[0]).toBe(`${MOTOSHOP_LOCAL_BASE}/api/auth/login`);
+  });
+
   it("prioritizes MasVital node when X-Tenant is masvital", async () => {
     const mockFetch = vi
       .fn()
