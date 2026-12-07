@@ -307,11 +307,12 @@ export async function findPOSProductByBarcode(
   const code = barcodeOrSku.trim();
   if (!code) return null;
 
-  const products = await searchPOSProducts("", tenant);
+  const clean = code.toLowerCase();
+  const products = await searchPOSProducts(code, tenant);
   const matched = products.find(
     (p) =>
-      (p.barcode && p.barcode.trim() === code) ||
-      p.sku.trim().toLowerCase() === code.toLowerCase(),
+      (p.barcode && p.barcode.trim().toLowerCase() === clean) ||
+      p.sku.trim().toLowerCase() === clean,
   );
 
   return matched ?? null;

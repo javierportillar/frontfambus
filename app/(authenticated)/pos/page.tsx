@@ -1,17 +1,23 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import { usePOSStore } from "@/lib/pos/store";
 import { useAuthStore } from "@/lib/auth/store";
 import {
   searchPOSProducts,
+  findPOSProductByBarcode,
   getActiveCashSession,
   getPendingSales,
   flushPendingSales,
 } from "@/lib/api/pos";
 import { formatMoneyFull } from "@/lib/format/currency";
-import { BarcodeScannerListener, playSuccessBeep } from "@/components/pos/BarcodeScannerListener";
+import {
+  BarcodeScannerListener,
+  playSuccessBeep,
+  playErrorTone,
+} from "@/components/pos/BarcodeScannerListener";
+import { resolverProductoParaEnter } from "@/lib/pos/quickScan";
 import { ProductSearchModal } from "@/components/pos/ProductSearchModal";
 import { CartItemList } from "@/components/pos/CartItemList";
 import { PaymentModal } from "@/components/pos/PaymentModal";
@@ -58,6 +64,8 @@ export default function POSPage(): JSX.Element {
   // Búsqueda en servidor (la lista local viene limitada a 200 productos).
   const [resultadosBusqueda, setResultadosBusqueda] = useState<POSProduct[] | null>(null);
   const [activeTabMobile, setActiveTabMobile] = useState<"CATALOGO" | "CARRITO">("CATALOGO");
+  const quickSearchInputRef = useRef<HTMLInputElement>(null);
+  const isSubmittingQuickSearchRef = useRef(false);
 
   // Cargar sesión activa y productos iniciales
   useEffect(() => {
@@ -137,9 +145,59 @@ export default function POSPage(): JSX.Element {
     });
   }, [quickProducts, resultadosBusqueda, selectedCategory, quickSearchInput]);
 
+  function limpiarBuscadorRapido(): void {
+    setQuickSearchInput("");
+    setResultadosBusqueda(null);
+    quickSearchInputRef.current?.focus();
+  }
+
   function handleProductCardClick(product: POSProduct): void {
     addItem(product, 1);
     playSuccessBeep();
+    if (quickSearchInput.trim()) {
+      limpiarBuscadorRapido();
+    }
+  }
+
+  async function handleQuickSearchEnter(): Promise<void> {
+    const consulta = quickSearchInput.trim();
+    if (!consulta || isSubmittingQuickSearchRef.current) return;
+
+    const matchLocal = resolverProductoParaEnter(consulta, filteredProducts);
+    if (matchLocal) {
+      addItem(matchLocal, 1);
+      playSuccessBeep();
+      limpiarBuscadorRapido();
+      return;
+    }
+
+    isSubmittingQuickSearchRef.current = true;
+    try {
+      const porCodigo = await findPOSProductByBarcode(consulta, currentTenant);
+      if (porCodigo) {
+        addItem(porCodigo, 1);
+        playSuccessBeep();
+        limpiarBuscadorRapido();
+        return;
+      }
+
+      const remotos = await searchPOSProducts(consulta, currentTenant);
+      const matchRemoto = resolverProductoParaEnter(consulta, remotos);
+      if (matchRemoto) {
+        addItem(matchRemoto, 1);
+        playSuccessBeep();
+        limpiarBuscadorRapido();
+        return;
+      }
+
+      if (remotos.length > 0) {
+        setResultadosBusqueda(remotos);
+      }
+      playErrorTone();
+      quickSearchInputRef.current?.select();
+    } finally {
+      isSubmittingQuickSearchRef.current = false;
+    }
   }
 
   return (
@@ -319,9 +377,17 @@ export default function POSPage(): JSX.Element {
           <div className="rounded-2xl border border-border bg-surface p-4 shadow-xs space-y-3">
             <div className="relative">
               <input
+                ref={quickSearchInputRef}
                 type="text"
+                data-pos-search="true"
                 value={quickSearchInput}
                 onChange={(e) => setQuickSearchInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleQuickSearchEnter();
+                  }
+                }}
                 placeholder="Filtrar por nombre, código de barras o referencia..."
                 className="w-full rounded-xl border border-border bg-surface-alt px-4 py-2.5 pl-10 text-sm font-medium text-text-primary placeholder:text-text-muted focus:border-primary focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-inner"
               />
@@ -338,7 +404,7 @@ export default function POSPage(): JSX.Element {
               {quickSearchInput && (
                 <button
                   type="button"
-                  onClick={() => setQuickSearchInput("")}
+                  onClick={limpiarBuscadorRapido}
                   className="absolute right-3 top-2.5 rounded-md px-1.5 py-0.5 text-xs text-text-muted hover:text-text-primary"
                 >
                   Limpiar

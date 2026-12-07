@@ -145,6 +145,15 @@ export function BarcodeScannerListener({
         return;
       }
 
+      // Si el foco está dentro de un buscador POS (`data-pos-search="true"`),
+      // su propio `onKeyDown` procesa Enter, agrega al carrito y limpia el
+      // campo para evitar duplicados o dejar el código viejo pegado en pantalla.
+      const target = e.target as HTMLElement | null;
+      if (target?.dataset?.posSearch === "true") {
+        bufferRef.current = [];
+        return;
+      }
+
       const now = performance.now();
 
       // Cuando se presiona Enter, evaluar si los caracteres vinieron a alta velocidad de un escáner

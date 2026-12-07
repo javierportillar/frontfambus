@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState, useId } from "react";
 import { usePOSStore } from "@/lib/pos/store";
-import { searchPOSProducts } from "@/lib/api/pos";
+import { searchPOSProducts, findPOSProductByBarcode } from "@/lib/api/pos";
 import { formatMoneyFull } from "@/lib/format/currency";
-import { playSuccessBeep } from "./BarcodeScannerListener";
+import { playErrorTone, playSuccessBeep } from "./BarcodeScannerListener";
+import { resolverProductoParaEnter } from "@/lib/pos/quickScan";
 import type { POSProduct } from "@/lib/pos/types";
 
 interface ProductSearchModalProps {
@@ -103,7 +104,44 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
   function handleSelectProduct(product: POSProduct): void {
     addItem(product, 1);
     playSuccessBeep();
-    // Efecto sutil: mantenemos abierto si el usuario desea agregar más, o cerramos con Escape
+    setQuery("");
+    setSelectedIndex(0);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  }
+
+  async function handleEnterSubmit(): Promise<void> {
+    const clean = query.trim();
+    if (!clean) {
+      if (products[selectedIndex]) {
+        handleSelectProduct(products[selectedIndex]);
+      }
+      return;
+    }
+
+    const matchLocal =
+      resolverProductoParaEnter(clean, products) ?? products[selectedIndex] ?? null;
+    if (matchLocal) {
+      handleSelectProduct(matchLocal);
+      return;
+    }
+
+    // Si la pistola envió Enter antes de que terminara el debounce de 120 ms,
+    // consultamos al instante antes de rendirnos.
+    const porCodigo = await findPOSProductByBarcode(clean, tenant);
+    if (porCodigo) {
+      handleSelectProduct(porCodigo);
+      return;
+    }
+
+    const remotos = await searchPOSProducts(clean, tenant);
+    const matchRemoto = resolverProductoParaEnter(clean, remotos);
+    if (matchRemoto) {
+      handleSelectProduct(matchRemoto);
+      return;
+    }
+
+    playErrorTone();
+    inputRef.current?.select();
   }
 
   function handleKeyDown(e: React.KeyboardEvent): void {
@@ -117,9 +155,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
       );
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (products[selectedIndex]) {
-        handleSelectProduct(products[selectedIndex]);
-      }
+      void handleEnterSubmit();
     } else if (e.key === "Escape") {
       e.preventDefault();
       closeSearchModal();
@@ -174,6 +210,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
           <input
             ref={inputRef}
             type="search"
+            data-pos-search="true"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
