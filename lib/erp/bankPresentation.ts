@@ -81,6 +81,7 @@ export const LABELS_POR_PASO: Record<string, string> = {
   navegador_abierto: "Abriendo navegador…",
   escribiendo_credenciales: "Ingresando credenciales…",
   validando_acceso: "Validando acceso en el banco…",
+  confirmando_acceso: "Esperando respuesta del banco…",
   sesion_iniciada: "Sesión del banco iniciada",
   buscando_cuenta: "Localizando cuenta…",
   cuenta_abierta: "Cuenta seleccionada",
