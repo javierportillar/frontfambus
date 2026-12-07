@@ -160,6 +160,55 @@ export interface BankProgreso {
   pct: number;
 }
 
+export interface BankDiagnosticoPaso {
+  paso: string;
+  duracion_ms: number;
+  estado?: string;
+  detalle?: Record<string, unknown>;
+}
+
+export interface BankDiagnosticoDomBoton {
+  text?: string;
+  visible?: boolean;
+  disabled?: boolean;
+}
+
+export interface BankDiagnosticoDom {
+  url_path?: string;
+  title?: string;
+  botones?: BankDiagnosticoDomBoton[];
+}
+
+export interface BankDiagnosticoCorrida {
+  job_id?: string | null;
+  tenant?: string;
+  iniciado_en?: string;
+  estado?: string;
+  paso_final?: string;
+  duracion_total_ms?: number;
+  error_codigo?: string;
+  error_tipo?: string;
+  error_detalle?: string;
+  dom_snapshot?: BankDiagnosticoDom;
+  pasos?: BankDiagnosticoPaso[];
+  movimientos_leidos?: number;
+  paginas_leidas?: number;
+}
+
+export interface BankDiagnosticoResumenPaso {
+  muestras: number;
+  errores: number;
+  promedio_ms: number;
+  max_ms: number;
+}
+
+export interface BankDiagnosticoResponse {
+  tenant: string;
+  total_registradas: number;
+  ultimas_corridas: BankDiagnosticoCorrida[];
+  resumen_tiempos: Record<string, BankDiagnosticoResumenPaso>;
+}
+
 export interface BankJobResultado {
   /**
    * Etapa por la que va el nodo. El job lo escribe **mientras raspa**, no sólo
@@ -182,6 +231,8 @@ export interface BankJobResultado {
   candidatosTotal?: number;
   /** El candidato único (sólo cuando `estado === "resuelto"`). */
   candidato: BankCandidato | null;
+  /** Traza técnica del scraper en el PC local (sin secretos). */
+  diagnostico?: BankDiagnosticoCorrida;
 }
 
 /** Campos comunes a cualquier job. */
@@ -369,6 +420,9 @@ function parseResultado(raw: unknown): BankJobResultado | null {
     resultado.candidatos = raw.candidatos.map(parseCandidato);
   } else if (typeof raw.candidatos === "number") {
     resultado.candidatosTotal = raw.candidatos;
+  }
+  if (isRecord(raw.diagnostico)) {
+    resultado.diagnostico = raw.diagnostico as BankDiagnosticoCorrida;
   }
   return resultado;
 }
@@ -849,4 +903,23 @@ export async function guardarVerificacionVenta(
   } catch {
     return false;
   }
+}
+
+/**
+ * `GET /api/erp/bank/diagnostico` — últimas corridas del scraper y tiempos por
+ * etapa registrados en el nodo local del tenant activo (sin secretos).
+ */
+export async function getBankDiagnostico(
+  limit = 10,
+): Promise<BankDiagnosticoResponse> {
+  return bankRequest<BankDiagnosticoResponse>(
+    `/diagnostico?limit=${encodeURIComponent(String(limit))}`,
+    {
+      method: "GET",
+      cache: "no-store",
+      headers: {
+        "X-Request-Id": generateRequestId(),
+      },
+    },
+  );
 }

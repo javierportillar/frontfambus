@@ -8,6 +8,7 @@ import {
   mensajeDeErrorDeVerificacion,
   resultadoDelJob,
   type BankCandidato,
+  type BankDiagnosticoCorrida,
   type BankJob,
 } from "@/lib/erp/bank";
 
@@ -56,6 +57,8 @@ export type EstadoSesion = {
   /** Resultado del job, para que el modal lo muestre sin volver a consultar. */
   candidato?: BankCandidato | null;
   candidatos?: BankCandidato[];
+  /** Traza técnica del scraper del PC local (sin secretos). */
+  diagnostico?: BankDiagnosticoCorrida;
 };
 
 export interface ColaVerificacion {
@@ -253,6 +256,9 @@ export function useColaVerificacion(
             : prev[activa.clave]?.error,
         candidato: resultadoDelJob(jobActual)?.candidato ?? null,
         candidatos: resultadoDelJob(jobActual)?.candidatos ?? [],
+        diagnostico:
+          resultadoDelJob(jobActual)?.diagnostico ??
+          prev[activa.clave]?.diagnostico,
       },
     }));
     if (

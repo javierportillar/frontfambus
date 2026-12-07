@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useId, useTransition } from "react";
 import { usePOSStore } from "@/lib/pos/store";
+import { BankDiagnosticoPanel } from "@/components/sales/BankDiagnosticoPanel";
 import { useBankVerification } from "@/lib/api/hooks";
 import {
   createBankVerification,
@@ -1380,6 +1381,7 @@ export function PaymentModal({
                     >
                       Reintentar
                     </button>
+                    <BankDiagnosticoPanel diagnostico={bankResult?.diagnostico} />
                   </div>
                 )}
 
@@ -1798,6 +1800,7 @@ export function PaymentModal({
                     >
                       Reintentar
                     </button>
+                    <BankDiagnosticoPanel diagnostico={bankResult?.diagnostico} />
                   </div>
                 )}
 

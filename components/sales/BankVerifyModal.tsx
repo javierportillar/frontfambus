@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { BankCandidato } from "@/lib/erp/bank";
+import { BankDiagnosticoPanel } from "@/components/sales/BankDiagnosticoPanel";
 import {
   formatSpanishLongDate,
   formatoDuracionVerificacion,
@@ -179,6 +180,7 @@ export function BankVerifyModal({
                 </button>
               )}
             </div>
+            <BankDiagnosticoPanel diagnostico={sesion.diagnostico} />
           </div>
         )}
 
@@ -397,6 +399,15 @@ export function BankVerifyModal({
                     : "Verificar en el banco"}
           </button>
         </div>
+
+        {sesion?.estado !== "fallido" && (
+          <div className="border-t border-border/60 pt-1">
+            <BankDiagnosticoPanel
+              diagnostico={sesion?.diagnostico}
+              label="🔍 Ver diagnóstico técnico e historial del PC"
+            />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -114,4 +114,35 @@ describe("BankVerifyModal", () => {
     montar({ open: false });
     expect(screen.queryByTestId("bank-verify-modal")).toBeNull();
   });
+
+  it("permite desplegar el diagnóstico técnico del PC cuando un fallo trae traza", () => {
+    const sesion: EstadoSesion = {
+      estado: "fallido",
+      jobId: "job-diag",
+      error: "El portal de Bancolombia no respondió a tiempo.",
+      diagnostico: {
+        job_id: "job-diag",
+        estado: "fallido",
+        paso_final: "enviar_login",
+        duracion_total_ms: 31200,
+        error_codigo: "portal_no_disponible",
+        error_tipo: "TimeoutError",
+        error_detalle: "Timeout 30000ms exceeded waiting for button",
+        dom_snapshot: {
+          url_path: "/autenticacion",
+          title: "Bancolombia",
+          botones: [{ text: "Iniciar sesión", visible: true, disabled: true }],
+        },
+        pasos: [{ paso: "escribiendo_credenciales", duracion_ms: 1100, estado: "ok" }],
+      },
+    };
+    montar({ sesion, posicion: null, total: 0 });
+
+    fireEvent.click(screen.getByTestId("bank-diagnostico-toggle"));
+    const panel = screen.getByTestId("bank-diagnostico-panel");
+    expect(panel.textContent).toContain("enviar_login");
+    expect(panel.textContent).toContain("TimeoutError");
+    expect(panel.textContent).toContain("Iniciar sesión");
+    expect(panel.textContent).toContain("disabled");
+  });
 });
