@@ -11,6 +11,7 @@ import type {
   CashSession,
   POSProduct,
   SalePayload,
+  ServerSaleTotals,
 } from "@/lib/pos/types";
 
 const OFFLINE_SALES_STORE = "pending-pos-sales";
@@ -343,6 +344,94 @@ async function postVenta(sale: SalePayload): Promise<Response> {
   });
 }
 
+interface PosSaleTotalsResponse {
+  subfven?: number | string | null;
+  totdct?: number | string | null;
+  totiva?: number | string | null;
+  totipo?: number | string | null;
+  totfven?: number | string | null;
+}
+
+interface PosSaleResponse {
+  success?: boolean;
+  numfven?: number | string | null;
+  prefven?: string | null;
+  documentNumber?: string | null;
+  codclase?: string | null;
+  codcaj?: string | null;
+  totals?: PosSaleTotalsResponse | null;
+  createdAt?: string | null;
+  fecfven?: string | null;
+}
+
+function toFiniteNumber(
+  value: number | string | null | undefined,
+): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function parseServerTotals(
+  totals: PosSaleTotalsResponse | null | undefined,
+): ServerSaleTotals | undefined {
+  if (!totals) return undefined;
+  const totfven = toFiniteNumber(totals.totfven);
+  if (totfven === undefined) return undefined;
+  return {
+    subfven: toFiniteNumber(totals.subfven),
+    totdct: toFiniteNumber(totals.totdct),
+    totiva: toFiniteNumber(totals.totiva),
+    totipo: toFiniteNumber(totals.totipo),
+    totfven,
+  };
+}
+
+/**
+ * Copia la identidad de factura real que devolvió el ERP a la venta local.
+ * Si el backend no entrega número (o venimos de un flujo sin red), la venta
+ * queda marcada como PROVISIONAL para no imprimir un número fabricado.
+ */
+function applyInvoiceIdentity(sale: SalePayload, body: PosSaleResponse | null): void {
+  const prefven = body?.prefven != null ? String(body.prefven).trim() : "";
+  const numfven = body?.numfven != null ? String(body.numfven).trim() : "";
+
+  if (prefven && numfven) {
+    sale.prefven = prefven;
+    sale.numfven = numfven;
+    sale.documentNumber = `${prefven} ${numfven.padStart(4, "0")}`;
+    sale.provisional = false;
+  } else if (typeof body?.documentNumber === "string" && body.documentNumber.trim()) {
+    // Respaldo legacy: el backend sólo entrega el documento ya formateado.
+    sale.documentNumber = body.documentNumber.trim();
+    if (numfven) sale.numfven = numfven;
+    if (prefven) sale.prefven = prefven;
+    sale.provisional = false;
+  } else {
+    sale.provisional = true;
+  }
+
+  const serverTotals = parseServerTotals(body?.totals);
+  if (serverTotals) {
+    sale.serverTotals = serverTotals;
+  }
+
+  const codcaj = body?.codcaj != null ? String(body.codcaj).trim() : "";
+  if (codcaj) {
+    sale.codcaj = codcaj;
+  }
+
+  const serverCreatedAt =
+    body?.createdAt != null
+      ? String(body.createdAt).trim()
+      : body?.fecfven != null
+        ? String(body.fecfven).trim()
+        : "";
+  if (serverCreatedAt) {
+    sale.serverCreatedAt = serverCreatedAt;
+  }
+}
+
 /**
  * Reintenta UNA venta de la cola. Devuelve `ok` y el motivo si el servidor la
  * rechaza; la deja o la quita de la cola según el resultado.
@@ -441,15 +530,11 @@ export async function submitSale(
       if (resp.ok) {
         const cuerpo =
           typeof resp.json === "function"
-            ? ((await resp.json().catch(() => null)) as {
-                numfven?: number | string;
-                codclase?: string;
-                documentNumber?: string;
-              } | null)
+            ? ((await resp.json().catch(() => null)) as PosSaleResponse | null)
             : null;
-        if (typeof cuerpo?.documentNumber === "string" && cuerpo.documentNumber.trim()) {
-          finalSale.documentNumber = cuerpo.documentNumber.trim();
-        }
+        // Adjunta la identidad de factura REAL del ERP (prefijo, número, caja,
+        // totales autoritativos) para que la tirilla no improvise datos.
+        applyInvoiceIdentity(finalSale, cuerpo);
         finalSale.status = "COMPLETED";
         finalSale.offline = false;
         await saveRecentSale(finalSale);
@@ -457,7 +542,9 @@ export async function submitSale(
           success: true,
           offline: false,
           sale: finalSale,
-          numfven: cuerpo?.numfven != null ? String(cuerpo.numfven) : undefined,
+          numfven:
+            finalSale.numfven ??
+            (cuerpo?.numfven != null ? String(cuerpo.numfven) : undefined),
           codclase:
             typeof cuerpo?.codclase === "string" && cuerpo.codclase.trim()
               ? cuerpo.codclase.trim()
@@ -478,9 +565,12 @@ export async function submitSale(
     }
   }
 
-  // Modo offline: encolar venta para sincronización posterior
+  // Modo offline: encolar venta para sincronización posterior.
+  // No hay número oficial todavía: no inventar uno, marcar como PROVISIONAL.
   finalSale.status = "PENDING_SYNC";
   finalSale.offline = true;
+  finalSale.provisional = true;
+  finalSale.documentNumber = "";
 
   const persistida = await enqueueOfflineSale(finalSale);
   if (!persistida) {
