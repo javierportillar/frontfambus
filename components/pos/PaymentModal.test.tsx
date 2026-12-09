@@ -82,9 +82,9 @@ function abrirModal(cliente?: { name: string; nit: string }): void {
           city: "",
         }
       : {
-          id: "CF-222222222222",
+          id: "CF-222222222",
           name: "Consumidor Final",
-          nit: "222222222222",
+          nit: "222222222",
           phone: "",
           email: "",
           address: "",
@@ -159,9 +159,9 @@ beforeEach(() => {
     isPaymentModalOpen: false,
     cart: [],
     customer: {
-      id: "CF-222222222222",
+      id: "CF-222222222",
       name: "Consumidor Final",
-      nit: "222222222222",
+      nit: "222222222",
     },
     lastSale: null,
     isReceiptOpen: false,

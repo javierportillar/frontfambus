@@ -189,9 +189,9 @@ export interface SalePayload {
 
 /** Consumidor final estándar DIAN Colombia */
 export const DEFAULT_CUSTOMER: Customer = {
-  id: "CF-222222222222",
+  id: "CF-222222222",
   name: "Consumidor Final",
-  nit: "222222222222",
+  nit: "222222222",
   phone: "",
   email: "",
   address: "Cali, Valle del Cauca",

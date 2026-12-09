@@ -476,11 +476,11 @@ export function PaymentModal({
   function handleSelectConsumidorFinal(): void {
     const finalCustomer = {
       ...customer,
-      nit: "222222222222",
+      nit: "222222222",
       name: "CONSUMIDOR FINAL",
     };
     setCustomer(finalCustomer);
-    setCustomerNit("222222222222");
+    setCustomerNit("222222222");
     setCustomerName("CONSUMIDOR FINAL");
     setCustomerSearchQuery("");
     setCustomerSearchResults([]);
@@ -513,7 +513,7 @@ export function PaymentModal({
   function handleSaveCustomer(): void {
     setCustomer({
       ...customer,
-      nit: customerNit.trim() || "222222222222",
+      nit: customerNit.trim() || "222222222",
       name: customerName.trim() || "Consumidor Final",
     });
     setIsEditingCustomer(false);
@@ -754,11 +754,11 @@ export function PaymentModal({
                 type="button"
                 onClick={handleSelectConsumidorFinal}
                 className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
-                  customer.nit === "222222222222"
+                  customer.nit === "222222222"
                     ? "bg-primary text-primary-fg shadow-xs"
                     : "bg-surface border border-border text-text-secondary hover:bg-surface-alt hover:text-text-primary"
                 }`}
-                title="Asignar Consumidor Final (NIT 222222222222)"
+                title="Asignar Consumidor Final (NIT 222222222)"
               >
                 👤 Consumidor Final
               </button>
@@ -856,7 +856,7 @@ export function PaymentModal({
                         type="text"
                         value={customerNit}
                         onChange={(e) => setCustomerNit(e.target.value)}
-                        placeholder="222222222222"
+                        placeholder="222222222"
                         className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium focus:border-primary focus:outline-none"
                       />
                     </div>
@@ -1596,7 +1596,7 @@ export function PaymentModal({
                   >
                     Referencia / Comprobante Bancolombia / Nequi
                   </label>
-                  {customer.nit !== "222222222222" && (
+                  {customer.nit !== "222222222" && (
                     <button
                       type="button"
                       onClick={handleSelectConsumidorFinal}
