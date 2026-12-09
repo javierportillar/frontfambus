@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import useSWR, { type KeyedMutator } from "swr";
 import { apiFetch, apiFetchJson } from "./client";
 import { getCached, setCache } from "@/lib/offline/cache";
@@ -2806,25 +2807,32 @@ export function useBankVerification(
   const swrKey: readonly [string, string] | null = jobId
     ? [currentTenant ?? "_no_tenant", `bank-verification:${jobId}`]
     : null;
+  const pollIntervalMs = options?.refreshInterval ?? BANK_VERIFICATION_POLL_MS;
+  // Referencia estable: en SWR, una función nueva en cada render reinicia el
+  // timer de sondeo (`useEffect([refreshInterval, ...])`) y mata el polling si
+  // el componente padre re-renderiza más rápido que el intervalo (p. ej. el
+  // cronómetro de 1 s en PaymentModal con poll de 2 s).
+  const resolveRefreshInterval = useCallback(
+    (latest?: BankJob) =>
+      latest && esEstadoFinal(latest.estado) ? 0 : pollIntervalMs,
+    [pollIntervalMs],
+  );
 
   const { data, error, isLoading, isValidating, mutate } = useSWR<BankJob>(
     swrKey,
     () => getBankVerification(jobId as string),
     {
-      revalidateOnFocus: false,
+      revalidateOnFocus: true,
       revalidateOnReconnect: true,
-      refreshWhenHidden: false,
+      refreshWhenHidden: true,
       refreshWhenOffline: false,
       dedupingInterval: 0,
-      keepPreviousData: true,
+      keepPreviousData: false,
       shouldRetryOnError: true,
       errorRetryCount: 3,
       errorRetryInterval: 4_000,
       // Mientras el job vive se sondea; al terminar, se apaga solo.
-      refreshInterval: (latest?: BankJob) =>
-        latest && esEstadoFinal(latest.estado)
-          ? 0
-          : (options?.refreshInterval ?? BANK_VERIFICATION_POLL_MS),
+      refreshInterval: resolveRefreshInterval,
     },
   );
 

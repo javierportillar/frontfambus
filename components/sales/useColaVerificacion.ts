@@ -175,9 +175,10 @@ export function useColaVerificacion(
   // Arranca el job de la primera de la cola.
   useEffect(() => {
     if (!activa) return;
-    const sesion = sesiones[activa.clave];
-    if (!sesion || sesion.jobId || creandoRef.current === activa.clave) return;
-    creandoRef.current = activa.clave;
+    const clavePedido = activa.clave;
+    const sesion = sesiones[clavePedido];
+    if (!sesion || sesion.jobId || creandoRef.current === clavePedido) return;
+    creandoRef.current = clavePedido;
     createBankVerification({
       valor: activa.valor,
       fecha: activa.fecha,
@@ -186,22 +187,22 @@ export function useColaVerificacion(
       .then((job) => {
         setSesiones((prev) => ({
           ...prev,
-          [activa.clave]: {
+          [clavePedido]: {
             estado: "consultando",
             jobId: job.job_id,
-            paso: job.resultado?.progreso?.paso ?? prev[activa.clave]?.paso,
+            paso: job.resultado?.progreso?.paso ?? prev[clavePedido]?.paso,
             pct:
               job.resultado?.progreso?.pct !== undefined
                 ? job.resultado.progreso.pct
-                : prev[activa.clave]?.pct,
-            iniciadoAt: prev[activa.clave]?.iniciadoAt ?? Date.now(),
+                : prev[clavePedido]?.pct,
+            iniciadoAt: prev[clavePedido]?.iniciadoAt ?? Date.now(),
           },
         }));
       })
       .catch((error: unknown) => {
         setSesiones((prev) => ({
           ...prev,
-          [activa.clave]: {
+          [clavePedido]: {
             estado: "fallido",
             jobId: null,
             error:
@@ -210,10 +211,12 @@ export function useColaVerificacion(
           },
         }));
         // Una que no arranca no puede tapar la cola: se libera el turno.
-        setCola((prev) => prev.filter((p) => p.clave !== activa.clave));
+        setCola((prev) => prev.filter((p) => p.clave !== clavePedido));
       })
       .finally(() => {
-        creandoRef.current = null;
+        if (creandoRef.current === clavePedido) {
+          creandoRef.current = null;
+        }
       });
   }, [activa, sesiones]);
 
