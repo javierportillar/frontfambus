@@ -4,18 +4,29 @@
  */
 
 import { get, set } from "idb-keyval";
-import { apiFetchJson } from "./client";
-import { fetchWithFailover } from "./backendFailover";
+import { apiFetch, apiFetchJson } from "./client";
 import type {
   CashMovement,
   CashSession,
   POSProduct,
   SalePayload,
+  ServerSaleTotals,
 } from "@/lib/pos/types";
 
 const OFFLINE_SALES_STORE = "pending-pos-sales";
 const RECENT_SALES_STORE = "recent-pos-sales";
 const ACTIVE_SESSION_STORE = "active-pos-session";
+
+// Aislamiento multi-tenant: cada tenant tiene su propia cola offline y su propio
+// historial de ventas recientes. Nunca se comparte una clave global porque una
+// venta de otro tenant filtraría identidad/datos entre negocios.
+function offlineStoreKey(tenant: string): string {
+  return `${OFFLINE_SALES_STORE}-${tenant}`;
+}
+
+function recentStoreKey(tenant: string): string {
+  return `${RECENT_SALES_STORE}-${tenant}`;
+}
 
 // Catálogo base de repuestos de moto (MotoShop) y abarrotes (MasVital)
 export const MOTO_SHOP_SAMPLE_PRODUCTS: readonly POSProduct[] = [
@@ -308,52 +319,187 @@ export async function findPOSProductByBarcode(
   return matched ?? null;
 }
 
+/** Respuesta real de ``POST /api/pos/sales`` (ver erp/pos/router.py). */
+interface PosSaleTotalsResponse {
+  subfven?: number | string | null;
+  totdct?: number | string | null;
+  totiva?: number | string | null;
+  totipo?: number | string | null;
+  totfven?: number | string | null;
+}
+
+interface PosSaleResponse {
+  success?: boolean;
+  numfven?: number | string | null;
+  prefven?: string | null;
+  documentNumber?: string | null;
+  codcaj?: string | null;
+  totals?: PosSaleTotalsResponse | null;
+  createdAt?: string | null;
+  fecfven?: string | null;
+}
+
+function toFiniteNumber(value: number | string | null | undefined): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function parseServerTotals(
+  totals: PosSaleTotalsResponse | null | undefined,
+): ServerSaleTotals | undefined {
+  if (!totals) return undefined;
+  const totfven = toFiniteNumber(totals.totfven);
+  if (totfven === undefined) return undefined;
+  return {
+    subfven: toFiniteNumber(totals.subfven),
+    totdct: toFiniteNumber(totals.totdct),
+    totiva: toFiniteNumber(totals.totiva),
+    totipo: toFiniteNumber(totals.totipo),
+    totfven,
+  };
+}
+
+/**
+ * Copia la identidad de factura real que devolvió el ERP a la venta local.
+ * Si el backend no entrega número (o venimos de un flujo sin red), la venta
+ * queda marcada como PROVISIONAL para no imprimir un número fabricado.
+ */
+function applyInvoiceIdentity(sale: SalePayload, body: PosSaleResponse | null): void {
+  const prefven = body?.prefven != null ? String(body.prefven).trim() : "";
+  const numfven = body?.numfven != null ? String(body.numfven).trim() : "";
+
+  if (prefven && numfven) {
+    sale.prefven = prefven;
+    sale.numfven = numfven;
+    sale.documentNumber = `${prefven} ${numfven.padStart(4, "0")}`;
+    sale.provisional = false;
+  } else {
+    sale.provisional = true;
+  }
+
+  const serverTotals = parseServerTotals(body?.totals);
+  if (serverTotals) {
+    sale.serverTotals = serverTotals;
+  }
+
+  const codcaj = body?.codcaj != null ? String(body.codcaj).trim() : "";
+  if (codcaj) {
+    sale.codcaj = codcaj;
+  }
+
+  const serverCreatedAt =
+    body?.createdAt != null
+      ? String(body.createdAt).trim()
+      : body?.fecfven != null
+        ? String(body.fecfven).trim()
+        : "";
+  if (serverCreatedAt) {
+    sale.serverCreatedAt = serverCreatedAt;
+  }
+}
+
+/**
+ * Extrae el mensaje legible del ``detail`` que devuelve FastAPI.
+ * Puede ser string, ``{message, fields}`` o cualquier objeto anidado.
+ */
+async function readErrorDetail(resp: Response): Promise<string> {
+  let parsed: unknown = null;
+  try {
+    parsed = await resp.json();
+  } catch {
+    try {
+      const text = await resp.text();
+      if (text.trim()) return text.trim();
+    } catch {
+      // Sin body
+    }
+  }
+
+  if (typeof parsed === "string" && parsed.trim()) return parsed.trim();
+  if (parsed && typeof parsed === "object") {
+    const detail = (parsed as { detail?: unknown }).detail;
+    if (typeof detail === "string" && detail.trim()) return detail.trim();
+    if (detail && typeof detail === "object") {
+      const message = (detail as { message?: unknown }).message;
+      if (typeof message === "string" && message.trim()) return message.trim();
+    }
+    const message = (parsed as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message.trim();
+  }
+  return `No se pudo registrar la venta (HTTP ${resp.status}).`;
+}
+
+function saleRequestInit(sale: SalePayload): RequestInit {
+  return {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Idempotency-Key": sale.id,
+      "X-Tenant": sale.tenant,
+    },
+    body: JSON.stringify(sale),
+  };
+}
+
+function enqueueOffline(finalSale: SalePayload): SalePayload {
+  finalSale.status = "PENDING_SYNC";
+  finalSale.offline = true;
+  finalSale.provisional = true;
+  finalSale.documentNumber = "";
+  return finalSale;
+}
+
 /**
  * Guarda o actualiza una venta en el POS.
- * Si no hay conexión, se encola en IndexedDB (idb-keyval) con status PENDING_SYNC.
+ * Online: usa el cliente same-origin autenticado (Bearer vía proxy).
+ * - 2xx: guarda el número y totales REALES del ERP.
+ * - 4xx: error de negocio; NO encola, NO se abre tirilla.
+ * - 5xx o falla de red: se encola como PENDING_SYNC (tirilla PROVISIONAL).
  */
 export async function submitSale(
   sale: SalePayload,
-): Promise<{ success: boolean; offline: boolean; sale: SalePayload }> {
-  // Asegurar numeración de recibo si no viene
-  const documentNumber =
-    sale.documentNumber ||
-    `POS-${new Date().getFullYear()}-${Date.now().toString().slice(-6)}`;
-
-  const finalSale: SalePayload = {
-    ...sale,
-    documentNumber,
-  };
+): Promise<{ success: boolean; offline: boolean; sale: SalePayload; error?: string }> {
+  const finalSale: SalePayload = { ...sale };
 
   const isOnline = typeof window !== "undefined" ? navigator.onLine : false;
 
   if (isOnline) {
+    let resp: Response;
     try {
-      const resp = await fetchWithFailover("/api/pos/sales", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Idempotency-Key": finalSale.id,
-          "X-Tenant": finalSale.tenant,
-        },
-        body: JSON.stringify(finalSale),
-      });
-
-      if (resp.resp.ok) {
-        finalSale.status = "COMPLETED";
-        finalSale.offline = false;
-        await saveRecentSale(finalSale);
-        return { success: true, offline: false, sale: finalSale };
-      }
+      resp = await apiFetch("/api/pos/sales", saleRequestInit(finalSale));
     } catch {
       // Falla de red: encolar localmente
+      enqueueOffline(finalSale);
+      await enqueueOfflineSale(finalSale);
+      await saveRecentSale(finalSale);
+      return { success: true, offline: true, sale: finalSale };
     }
+
+    if (resp.ok) {
+      const body = (await resp.json().catch(() => null)) as PosSaleResponse | null;
+      applyInvoiceIdentity(finalSale, body);
+      finalSale.status = "COMPLETED";
+      finalSale.offline = false;
+      await saveRecentSale(finalSale);
+      return { success: true, offline: false, sale: finalSale };
+    }
+
+    if (resp.status >= 400 && resp.status < 500) {
+      // Error de negocio: no encolar, no marcar completada, no imprimir.
+      const error = await readErrorDetail(resp);
+      finalSale.status = "CANCELLED";
+      finalSale.offline = false;
+      finalSale.provisional = true;
+      return { success: false, offline: false, sale: finalSale, error };
+    }
+
+    // 5xx: se trata como caída del backend y se encola.
   }
 
-  // Modo offline: encolar venta para sincronización posterior
-  finalSale.status = "PENDING_SYNC";
-  finalSale.offline = true;
-
+  // Modo offline: encolar venta para sincronización posterior.
+  // No hay número oficial todavía: no inventar uno, marcar como PROVISIONAL.
+  enqueueOffline(finalSale);
   await enqueueOfflineSale(finalSale);
   await saveRecentSale(finalSale);
 
@@ -361,39 +507,46 @@ export async function submitSale(
 }
 
 async function enqueueOfflineSale(sale: SalePayload): Promise<void> {
-  const queue = (await safeIdbGet<SalePayload[]>(OFFLINE_SALES_STORE)) ?? [];
+  const key = offlineStoreKey(sale.tenant);
+  const queue = (await safeIdbGet<SalePayload[]>(key)) ?? [];
   const existingIdx = queue.findIndex((s) => s.id === sale.id);
   if (existingIdx >= 0) {
     queue[existingIdx] = sale;
   } else {
     queue.push(sale);
   }
-  await safeIdbSet(OFFLINE_SALES_STORE, queue);
+  await safeIdbSet(key, queue);
 }
 
 async function saveRecentSale(sale: SalePayload): Promise<void> {
-  const recents = (await safeIdbGet<SalePayload[]>(RECENT_SALES_STORE)) ?? [];
-  const filtered = recents.filter((s) => s.id !== sale.id);
+  const key = recentStoreKey(sale.tenant);
+  const recents = (await safeIdbGet<SalePayload[]>(key)) ?? [];
+  // Doble defensa: además de la clave por tenant, se filtra por identidad.
+  const filtered = recents.filter((s) => s.id !== sale.id && s.tenant === sale.tenant);
   filtered.unshift(sale);
-  await safeIdbSet(RECENT_SALES_STORE, filtered.slice(0, 50));
+  await safeIdbSet(key, filtered.slice(0, 50));
 }
 
-export async function getPendingSales(): Promise<SalePayload[]> {
-  return (await safeIdbGet<SalePayload[]>(OFFLINE_SALES_STORE)) ?? [];
+export async function getPendingSales(tenant: string): Promise<SalePayload[]> {
+  const queue = (await safeIdbGet<SalePayload[]>(offlineStoreKey(tenant))) ?? [];
+  return queue.filter((s) => s.tenant === tenant);
 }
 
-export async function getRecentSales(): Promise<SalePayload[]> {
-  return (await safeIdbGet<SalePayload[]>(RECENT_SALES_STORE)) ?? [];
+export async function getRecentSales(tenant: string): Promise<SalePayload[]> {
+  const recents = (await safeIdbGet<SalePayload[]>(recentStoreKey(tenant))) ?? [];
+  return recents.filter((s) => s.tenant === tenant);
 }
 
 /**
- * Reintenta sincronizar ventas pendientes con el backend.
+ * Reintenta sincronizar SOLO las ventas pendientes del tenant indicado.
+ * Cada venta se envía con su propio `X-Tenant` (ver `saleRequestInit`), de modo
+ * que una cola de un tenant nunca se escribe en el libro de otro.
  */
-export async function flushPendingSales(): Promise<{
+export async function flushPendingSales(tenant: string): Promise<{
   synced: number;
   failed: number;
 }> {
-  const queue = await getPendingSales();
+  const queue = await getPendingSales(tenant);
   if (queue.length === 0) return { synced: 0, failed: 0 };
 
   const remaining: SalePayload[] = [];
@@ -401,34 +554,42 @@ export async function flushPendingSales(): Promise<{
   let failed = 0;
 
   for (const sale of queue) {
+    let resp: Response;
     try {
-      const resp = await fetchWithFailover("/api/pos/sales", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Idempotency-Key": sale.id,
-          "X-Tenant": sale.tenant,
-        },
-        body: JSON.stringify(sale),
-      });
-
-      if (resp.resp.ok) {
-        sale.status = "COMPLETED";
-        sale.offline = false;
-        synced++;
-        await saveRecentSale(sale);
-      } else {
-        failed++;
-        remaining.push(sale);
-      }
+      resp = await apiFetch("/api/pos/sales", saleRequestInit(sale));
     } catch (err) {
       failed++;
       sale.syncError = err instanceof Error ? err.message : String(err);
       remaining.push(sale);
+      continue;
     }
+
+    if (resp.ok) {
+      const body = (await resp.json().catch(() => null)) as PosSaleResponse | null;
+      applyInvoiceIdentity(sale, body);
+      sale.status = "COMPLETED";
+      sale.offline = false;
+      sale.syncError = undefined;
+      synced++;
+      await saveRecentSale(sale);
+      continue;
+    }
+
+    if (resp.status >= 400 && resp.status < 500) {
+      // Error de negocio: se mantiene en cola con el motivo, sin marcar completada.
+      failed++;
+      sale.syncError = await readErrorDetail(resp);
+      remaining.push(sale);
+      continue;
+    }
+
+    // 5xx: se reintenta en un próximo flush.
+    failed++;
+    sale.syncError = `Servidor no disponible (HTTP ${resp.status}).`;
+    remaining.push(sale);
   }
 
-  await safeIdbSet(OFFLINE_SALES_STORE, remaining);
+  await safeIdbSet(offlineStoreKey(tenant), remaining);
   return { synced, failed };
 }
 

@@ -1,25 +1,100 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatMoneyFull } from "@/lib/format/currency";
+import { getTenantReceipt } from "@/lib/tenant/config";
 import type { SalePayload } from "@/lib/pos/types";
 
 interface ReceiptPrintProps {
   sale: SalePayload | null;
   onClose?: () => void;
-  tenant?: string;
-  cufe?: string | null;
-  qrUrl?: string | null;
+  /**
+   * Slug del tenant. Requerido a propósito: SIN default. Si falta o es
+   * desconocido, la tirilla cae en fail-closed y NO imprime identidad legal
+   * de ningún negocio (jamás la de MotoShop por defecto).
+   */
+  tenant: string;
+  /**
+   * Nombre del cajero (usuario actual). Cae a sale.cashier si no se pasa.
+   *
+   * LIMITACIÓN DOCUMENTADA: el modelo de usuario (`/auth/me` = username,
+   * email, role) y la sesión de caja solo tienen el username del login; no
+   * existe un campo de nombre de display (nombre_completo / full_name). Por
+   * eso se mantiene el username hasta que backend/perfil expongan ese campo.
+   */
+  cashier?: string;
+  /**
+   * Modo previsualización (antes de cobrar). Es SOLO lectura: no muestra un
+   * número oficial, no imprime (ni con Ctrl+P) y no deja huella en el backend.
+   */
+  preview?: boolean;
 }
+
+/** Zona horaria oficial del negocio (Colombia). */
+const RECEIPT_TIME_ZONE = "America/Bogota";
+
+// Formatters hoisted a nivel de módulo para no reasignarlos en cada render.
+const _receiptMoney = new Intl.NumberFormat("es-CO", {
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
+const _receiptQty = new Intl.NumberFormat("es-CO", {
+  maximumFractionDigits: 3,
+});
+
+const _receiptDate = new Intl.DateTimeFormat("es-CO", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  timeZone: RECEIPT_TIME_ZONE,
+});
+
+const _receiptTime = new Intl.DateTimeFormat("es-CO", {
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+  timeZone: RECEIPT_TIME_ZONE,
+});
+
+function money(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "0";
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return "0";
+  return _receiptMoney.format(numeric);
+}
+
+function qty(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "0";
+  const numeric = Number(value);
+  if (Number.isNaN(numeric)) return "0";
+  return _receiptQty.format(numeric);
+}
+
+function formatDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return _receiptDate.format(date);
+}
+
+function formatTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return _receiptTime.format(date);
+}
+
+const SEPARATOR_STYLE = { borderTop: "1px dashed #000", margin: "3px 0" } as const;
 
 export function ReceiptPrint({
   sale,
   onClose,
-  tenant = "motoshop",
-  cufe,
-  qrUrl,
+  tenant,
+  cashier,
+  preview = false,
 }: ReceiptPrintProps): JSX.Element | null {
   const [paperWidth, setPaperWidth] = useState<"80mm" | "58mm">("80mm");
+  // Fecha de impresión: se fija al montar (el modal ya se abrió en cliente).
+  const [printedAt] = useState<Date>(() => new Date());
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent): void {
@@ -33,29 +108,47 @@ export function ReceiptPrint({
 
   if (!sale) return null;
 
-  const isMotoShop = tenant !== "masvital";
-  const businessName = isMotoShop ? "MOTOSHOP REPUESTOS & TALLER" : "MASVITAL MARKET S.A.S";
-  const businessNit = isMotoShop ? "NIT 900.876.543-1" : "NIT 901.234.567-8";
-  const businessAddress = isMotoShop
-    ? "Calle 15 # 23-45, Barrio Alameda, Cali"
-    : "Carrera 1 # 42-10, Cali, Valle";
-  const businessPhone = "Tel / WhatsApp: (602) 555-0199 - 315 555 0199";
+  // Fail-closed: sin identidad de tenant no se imprime identidad de otro tenant.
+  const receipt = getTenantReceipt(tenant);
 
-  const formattedDate = new Date(sale.createdAt).toLocaleString("es-CO", {
-    dateStyle: "short",
-    timeStyle: "medium",
-  });
+  // Modo previsualización: view-only, sin número oficial y sin imprimir.
+  const isPreview = preview === true;
 
-  const effectiveCufe =
-    cufe || (sale as unknown as { cufe?: string | null })?.cufe || null;
-  const effectiveQrUrl =
-    qrUrl ||
-    (sale as unknown as { qrUrl?: string | null })?.qrUrl ||
-    (effectiveCufe
-      ? `https://catalogo-vpfe.dian.gov.co/document/searchqr?documentkey=${effectiveCufe}`
-      : null);
+  // FIX 4: el cajero real (nombre de display) tiene prioridad; nunca el username
+  // si la venta ya trae uno. La caja SOLO se imprime desde el `codcaj` REAL del
+  // ERP (p. ej. "C1"): si no viene, la línea se omite por completo.
+  const cashierName = (sale.cashier && sale.cashier.trim()) || (cashier && cashier.trim()) || "Cajero";
+  const cajaCode = sale.codcaj?.trim() ?? "";
+
+  const docPrefix = sale.prefven?.trim() ?? "";
+  const docNumber = sale.numfven?.trim() ?? "";
+  const hasOfficialNumber =
+    !sale.provisional && docPrefix !== "" && docNumber !== "";
+  const documentLabel = hasOfficialNumber
+    ? `${docPrefix} ${docNumber.padStart(4, "0")}`
+    : "PROVISIONAL";
+  // FIX 5: se prefiere el timestamp del servidor si está disponible.
+  const expedIso = sale.serverCreatedAt ?? sale.createdAt;
+  const expedDate = formatDate(expedIso);
+  const expedTime = formatTime(expedIso);
+  const prinDate = formatDate(printedAt.toISOString());
+  const prinTime = formatTime(printedAt.toISOString());
+
+  // FIX 3: el Total grande sale de los totales autoritativos del servidor.
+  const serverTotal = sale.serverTotals?.totfven;
+  const displayTotal =
+    typeof serverTotal === "number" && Number.isFinite(serverTotal)
+      ? serverTotal
+      : sale.totals.total;
+
+  // FIX 8: en 58mm se angosta Cant./Total para no aplastar "Detalle".
+  const cantWidth = paperWidth === "58mm" ? "10mm" : "14mm";
+  const totalWidth = paperWidth === "58mm" ? "14mm" : "20mm";
 
   function handlePrint(): void {
+    // En previsualización NUNCA se imprime.
+    if (isPreview) return;
+    if (!receipt) return;
     if (typeof window !== "undefined") {
       window.print();
     }
@@ -85,11 +178,17 @@ export function ReceiptPrint({
             max-width: ${paperWidth === "80mm" ? "76mm" : "54mm"} !important;
             margin: 0 !important;
             padding: 2mm 3mm !important;
-            font-family: "Courier New", Courier, monospace !important;
+            font-family: Arial, "Arial CE", sans-serif !important;
             color: #000000 !important;
             background: #ffffff !important;
-            line-height: 1.2 !important;
-            font-size: ${paperWidth === "80mm" ? "12px" : "10px"} !important;
+            line-height: 1.25 !important;
+            font-size: ${paperWidth === "80mm" ? "10pt" : "9pt"} !important;
+          }
+
+          /* En modo previsualización, Ctrl+P produce una hoja EN BLANCO: no se
+             puede imprimir un borrador como si fuera una factura real. */
+          #thermal-receipt-container[data-preview="true"] {
+            display: none !important;
           }
 
           @page {
@@ -108,7 +207,11 @@ export function ReceiptPrint({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Comprobante de venta para impresión"
+        aria-label={
+          isPreview
+            ? "Previsualización de factura (no imprimible)"
+            : "Comprobante de venta para impresión"
+        }
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose?.();
         }}
@@ -122,7 +225,9 @@ export function ReceiptPrint({
                 <path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2" />
                 <path d="M6 14h12v8H6z" />
               </svg>
-              <span className="text-sm font-black">Comprobante de Venta</span>
+              <span className="text-sm font-black">
+                {isPreview ? "Previsualización de Factura" : "Comprobante de Venta"}
+              </span>
             </div>
 
             {/* Selector de ancho de rollo térmico */}
@@ -156,171 +261,235 @@ export function ReceiptPrint({
           <div className="flex-1 overflow-y-auto bg-surface-alt/60 p-6 flex justify-center">
             <div
               id="thermal-receipt-container"
-              style={{ width: paperWidth === "80mm" ? "320px" : "240px" }}
-              className="bg-white p-4 font-mono text-black shadow-lg border border-neutral-300 rounded-sm text-xs leading-relaxed"
+              data-preview={isPreview ? "true" : undefined}
+              style={{
+                width: paperWidth === "80mm" ? "320px" : "240px",
+                fontFamily: 'Arial, "Arial CE", sans-serif',
+                position: "relative",
+              }}
+              className="bg-white p-4 text-black shadow-lg border border-neutral-300 rounded-sm leading-snug"
             >
-              {/* Encabezado del negocio */}
-              <div className="text-center pb-2 border-b border-dashed border-neutral-400">
-                <h3 className="font-extrabold text-sm uppercase">{businessName}</h3>
-                <p className="font-semibold text-[11px]">{businessNit}</p>
-                <p className="text-[10px] text-neutral-700">{businessAddress}</p>
-                <p className="text-[10px] text-neutral-700">{businessPhone}</p>
-                <p className="mt-1 text-[9px] text-neutral-550 leading-tight">
-                  IVA Régimen Común • Actividad ICA 4530
-                </p>
-                <p className="text-[9px] text-neutral-550 leading-tight">
-                  Resolución DIAN No. 18760000001 de 2026-01-15
-                </p>
-                <p className="text-[9px] text-neutral-550 leading-tight">
-                  Rango autoriz: POS-000001 a POS-999999
-                </p>
-              </div>
+              {isPreview && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    position: "absolute",
+                    inset: 0,
+                    overflow: "hidden",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    pointerEvents: "none",
+                  }}
+                >
+                  <span
+                    style={{
+                      transform: "rotate(-30deg)",
+                      fontSize: "22pt",
+                      fontWeight: 800,
+                      letterSpacing: "1px",
+                      textTransform: "uppercase",
+                      color: "rgba(0,0,0,0.08)",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    PREVISUALIZACIÓN
+                  </span>
+                </div>
+              )}
 
-              {/* Datos del documento */}
-              <div className="py-2 border-b border-dashed border-neutral-400 text-[11px] space-y-0.5">
-                <div className="flex justify-between font-bold">
-                  <span>DOCUMENTO:</span>
-                  <span>{sale.documentNumber}</span>
+              {isPreview && (
+                <div
+                  role="note"
+                  style={{
+                    position: "relative",
+                    zIndex: 2,
+                    marginBottom: "4px",
+                    border: "1px solid #000",
+                    padding: "2px 3px",
+                    textAlign: "center",
+                    fontWeight: 700,
+                    fontSize: "9pt",
+                    lineHeight: 1.2,
+                  }}
+                >
+                  PREVISUALIZACIÓN — no válido como factura
                 </div>
-                <div className="flex justify-between">
-                  <span>FECHA:</span>
-                  <span>{formattedDate}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>CAJERO:</span>
-                  <span>{sale.cashier}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>CLIENTE:</span>
-                  <span className="truncate max-w-[150px]">{sale.customer.name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>NIT/CC:</span>
-                  <span>{sale.customer.nit}</span>
-                </div>
-              </div>
+              )}
 
-              {/* Detalle de ítems */}
-              <div className="py-2 border-b border-dashed border-neutral-400 text-[11px]">
-                <div className="flex justify-between font-bold pb-1 text-[10px] border-b border-neutral-300">
-                  <span>DESCRIPCIÓN</span>
-                  <span>CANT x VALOR</span>
-                  <span>TOTAL</span>
-                </div>
-
-                <div className="space-y-1.5 pt-1.5">
-                  {sale.items.map((it) => (
-                    <div key={it.id}>
-                      <div className="font-semibold leading-tight text-[11px]">
-                        {it.product.name}
-                      </div>
-                      <div className="flex justify-between text-[10px] text-neutral-700">
-                        <span>
-                          {it.candet} x {formatMoneyFull(it.valuni)}
-                          {it.discountPct > 0 && ` (-${it.discountPct}%)`}
-                        </span>
-                        <span className="font-bold text-black">
-                          {formatMoneyFull(it.totdet)}
-                        </span>
-                      </div>
+              {receipt ? (
+                <>
+                  {/* 1. Encabezado del negocio (identidad real por tenant) */}
+                  <div style={{ textAlign: "center" }}>
+                    <div style={{ fontSize: "13pt", fontWeight: 700, lineHeight: 1.15 }}>
+                      {receipt.name}
                     </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Totales consolidados */}
-              <div className="py-2 border-b border-dashed border-neutral-400 space-y-0.5 text-[11px]">
-                <div className="flex justify-between">
-                  <span>SUBTOTAL:</span>
-                  <span>{formatMoneyFull(sale.totals.subtotal)}</span>
-                </div>
-                {sale.totals.totalDiscount > 0 && (
-                  <div className="flex justify-between text-neutral-700">
-                    <span>DESCUENTO:</span>
-                    <span>-{formatMoneyFull(sale.totals.totalDiscount)}</span>
-                  </div>
-                )}
-                {sale.totals.totalVat > 0 && (
-                  <div className="flex justify-between text-neutral-700">
-                    <span>IVA DISCRIMINADO:</span>
-                    <span>+{formatMoneyFull(sale.totals.totalVat)}</span>
-                  </div>
-                )}
-                <div className="flex justify-between font-black text-sm pt-1 border-t border-neutral-300">
-                  <span>TOTAL A PAGAR:</span>
-                  <span>{formatMoneyFull(sale.totals.total)}</span>
-                </div>
-              </div>
-
-              {/* Resumen de Pago */}
-              <div className="py-2 border-b border-dashed border-neutral-400 text-[11px] space-y-0.5">
-                {sale.payments.length > 1 ? (
-                  <>
-                    <div className="flex justify-between font-bold">
-                      <span>FORMAS DE PAGO ({sale.payments.length}):</span>
-                    </div>
-                    {sale.payments.map((p, idx) => (
-                      <div key={p.id || idx} className="flex justify-between pl-2 text-[10px]">
-                        <span>
-                          • {p.method}
-                          {p.reference ? ` (${p.reference})` : ""}:
-                        </span>
-                        <span className="font-semibold">{formatMoneyFull(p.amount)}</span>
+                    {receipt.lines.map((line, idx) => (
+                      <div key={idx} style={{ fontSize: "9pt", lineHeight: 1.2 }}>
+                        {line}
                       </div>
                     ))}
-                  </>
-                ) : (
-                  <div className="flex justify-between">
-                    <span>FORMA DE PAGO:</span>
-                    <span className="font-bold">
-                      {sale.payments[0]?.method || "EFECTIVO"}
-                      {sale.payments[0]?.reference ? ` (${sale.payments[0].reference})` : ""}
-                    </span>
+                    <div style={{ fontSize: "9pt", lineHeight: 1.2 }}>Nit: {receipt.nit}</div>
                   </div>
-                )}
-                {sale.cashReceived > 0 && (
-                  <div className="flex justify-between">
-                    <span>VALOR RECIBIDO:</span>
-                    <span>{formatMoneyFull(sale.cashReceived)}</span>
-                  </div>
-                )}
-                {sale.changeGiven > 0 && (
-                  <div className="flex justify-between font-bold">
-                    <span>CAMBIO:</span>
-                    <span>{formatMoneyFull(sale.changeGiven)}</span>
-                  </div>
-                )}
-              </div>
 
-              {/* Información DIAN: CUFE y Verificación */}
-              <div className="py-2 border-b border-dashed border-neutral-400 text-center text-[9px] text-neutral-700 leading-tight space-y-1">
-                <p className="font-bold text-black uppercase text-[10px]">
-                  Documento Equivalente Electrónico POS
-                </p>
-                {effectiveCufe ? (
-                  <>
-                    <p className="font-mono text-[8px] break-all bg-neutral-100 p-1 rounded border border-neutral-300 text-neutral-800">
-                      CUFE: {effectiveCufe}
-                    </p>
-                    <p className="text-[8px] text-neutral-600">
-                      Consulte su documento en: catalogo-vpfe.dian.gov.co
-                    </p>
-                  </>
-                ) : (
-                  <p className="text-[8px] text-neutral-500 italic">
-                    CUFE: En trámite de transmisión DIAN
-                  </p>
-                )}
-              </div>
+                  <div style={SEPARATOR_STYLE} />
 
-              {/* Mensaje de pie */}
-              <div className="pt-3 text-center text-[10px] text-neutral-600 leading-tight space-y-1">
-                <p className="font-bold text-black">¡GRACIAS POR SU COMPRA!</p>
-                <p>Conserve este ticket para garantías o cambios.</p>
-                <p className="text-[9px] text-neutral-400">
-                  Impreso vía MotoShop POS Suite
-                </p>
-              </div>
+                  {/* 2. Línea del documento: número REAL del ERP o PREVISUALIZACIÓN */}
+                  <div style={{ textAlign: "center", fontWeight: 700, fontSize: "10.5pt" }}>
+                    {receipt.docTitle} No.  {isPreview ? "PREVISUALIZACIÓN" : documentLabel}
+                  </div>
+                  {!isPreview && !hasOfficialNumber && (
+                    <div style={{ textAlign: "center", fontSize: "8pt", fontStyle: "italic" }}>
+                      Pendiente de sincronización
+                    </div>
+                  )}
+
+                  <div style={SEPARATOR_STYLE} />
+
+                  {/* 3. Datos de expedición */}
+                  <div style={{ fontSize: "9pt", lineHeight: 1.25 }}>
+                    <div>Cajero: {cashierName}</div>
+                    {cajaCode ? <div>Caja: {cajaCode}</div> : null}
+                    <div>Fecha de expedición: {expedDate}</div>
+                    <div>Hora de expedición: {expedTime}</div>
+                  </div>
+
+                  <div style={SEPARATOR_STYLE} />
+
+                  {/* 4 + 5. Detalle: producto / cantidad / total de línea */}
+                  <table
+                    style={{
+                      width: "100%",
+                      borderCollapse: "collapse",
+                      fontSize: "9pt",
+                    }}
+                  >
+                    <thead>
+                      <tr>
+                        <th style={{ textAlign: "left", fontWeight: 700, padding: "1px 0" }}>
+                          Detalle
+                        </th>
+                        <th
+                          style={{
+                            textAlign: "right",
+                            fontWeight: 700,
+                            padding: "1px 0",
+                            width: cantWidth,
+                          }}
+                        >
+                          Cant.
+                        </th>
+                        <th
+                          style={{
+                            textAlign: "right",
+                            fontWeight: 700,
+                            padding: "1px 0",
+                            width: totalWidth,
+                          }}
+                        >
+                          Total
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sale.items.map((it) => (
+                        <tr key={it.id}>
+                          <td style={{ verticalAlign: "top", padding: "1px 0", wordBreak: "break-word" }}>
+                            {it.product.name}
+                          </td>
+                          <td style={{ verticalAlign: "top", textAlign: "right", padding: "1px 0" }}>
+                            {qty(it.candet)}
+                          </td>
+                          <td style={{ verticalAlign: "top", textAlign: "right", padding: "1px 0" }}>
+                            {money(it.totdet)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  <div style={SEPARATOR_STYLE} />
+
+                  {/* 6. Totales consolidados (sin subtotal/IVA/descuento) */}
+                  <div style={{ fontSize: "9pt", lineHeight: 1.3 }}>
+                    <div>Items: {sale.items.length}</div>
+                    <div>Unidades: {qty(sale.totals.itemCount)}</div>
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: "14pt",
+                        fontWeight: 700,
+                        lineHeight: 1.2,
+                        marginTop: "2px",
+                      }}
+                    >
+                      <span>Total:</span>
+                      <span>{money(displayTotal)}</span>
+                    </div>
+                  </div>
+
+                  <div style={SEPARATOR_STYLE} />
+
+                  {/* 7. Forma y medio de pago (etiqueta verbatim del método) */}
+                  <div style={{ fontSize: "9pt", lineHeight: 1.3 }}>
+                    <div style={{ textAlign: "center", fontWeight: 700 }}>
+                      ----FORMA Y MEDIO DE PAGO----
+                    </div>
+                    {sale.payments.map((p, idx) => (
+                      <div
+                        key={p.id || idx}
+                        style={{ display: "flex", justifyContent: "space-between" }}
+                      >
+                        <span>{p.method}</span>
+                        <span>{money(p.amount)}</span>
+                      </div>
+                    ))}
+                    {sale.changeGiven > 0 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 700 }}>
+                        <span>Cambio:</span>
+                        <span>{money(sale.changeGiven)}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={SEPARATOR_STYLE} />
+
+                  {/* 8. Pie literal (idéntico para ambos tenants) */}
+                  <div
+                    style={{
+                      textAlign: "center",
+                      fontSize: "8pt",
+                      lineHeight: 1.3,
+                      whiteSpace: "pre-wrap",
+                    }}
+                  >
+                    {"Impreso por: Software SgHermes Ver 2025 - NIT 98388166-6\u00A0\u00A0gestionhermes@hotmail.com"}
+                  </div>
+
+                  <div style={SEPARATOR_STYLE} />
+
+                  {/* 9. Bloque de impresión */}
+                  <div style={{ textAlign: "center", fontSize: "8pt", lineHeight: 1.3 }}>
+                    <div style={{ fontWeight: 700 }}>Fecha de Impresión</div>
+                    <div>{prinDate}</div>
+                    <div>{prinTime}</div>
+                  </div>
+                </>
+              ) : (
+                <div
+                  role="alert"
+                  style={{
+                    textAlign: "center",
+                    fontWeight: 700,
+                    fontSize: "10pt",
+                    lineHeight: 1.4,
+                    padding: "12mm 2mm",
+                  }}
+                >
+                  Identidad del tenant no disponible — no imprimir
+                </div>
+              )}
             </div>
           </div>
 
@@ -334,17 +503,21 @@ export function ReceiptPrint({
               Cerrar
             </button>
 
-            <button
-              type="button"
-              onClick={handlePrint}
-              className="flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-xs font-black text-primary-fg shadow-md hover:bg-primary-dark active:scale-95 transition-all"
-            >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4">
-                <path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2" />
-                <path d="M6 14h12v8H6z" />
-              </svg>
-              <span>Imprimir Ticket (Ctrl+P)</span>
-            </button>
+            {!isPreview && (
+              <button
+                type="button"
+                onClick={handlePrint}
+                disabled={!receipt}
+                title={!receipt ? "Identidad del tenant no disponible" : "Imprimir ticket"}
+                className="flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-xs font-black text-primary-fg shadow-md hover:bg-primary-dark active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4">
+                  <path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2" />
+                  <path d="M6 14h12v8H6z" />
+                </svg>
+                <span>Imprimir Ticket (Ctrl+P)</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

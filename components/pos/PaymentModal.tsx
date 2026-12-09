@@ -551,7 +551,12 @@ export function PaymentModal({
         openReceipt();
         onSaleComplete?.(result.sale);
       } else {
-        setErrorMessage("No fue posible registrar la venta. Inténtalo nuevamente.");
+        // Error de negocio (4xx): se conserva el modal y el carrito, se muestra
+        // el motivo y NUNCA se abre la tirilla.
+        setErrorMessage(
+          result.error?.trim() ||
+            "No fue posible registrar la venta. Inténtalo nuevamente.",
+        );
       }
     } catch (err) {
       setErrorMessage(

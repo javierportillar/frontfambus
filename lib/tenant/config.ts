@@ -4,6 +4,22 @@
  * Acá solo definimos metadata visual: nombre, descripción, logo, colores.
  */
 
+/**
+ * Identidad impresa en la tirilla POS (paridad con SgHermes VImpTiqNet).
+ * Valores tomados de la base MySQL de cada tenant. El logo queda fuera de
+ * este bloque: se resuelve aparte cuando el usuario lo provea.
+ */
+export interface TenantReceiptIdentity {
+  /** Razón social / nombre impreso en la cabecera (SgHermes Trae_TituTiq). */
+  name: string;
+  /** NIT con dígito de verificación, tal como lo imprime el legacy. */
+  nit: string;
+  /** Líneas adicionales de la cabecera, en orden de impresión. */
+  lines: readonly string[];
+  /** Título del documento (ej. "FACTURA DE VENTA POS"). */
+  docTitle: string;
+}
+
 export interface TenantDisplay {
   slug: string;
   name: string;
@@ -13,6 +29,7 @@ export interface TenantDisplay {
   color: string; // color primario (sidebar activo, énfasis, botones primarios)
   accent: string; // color acento (chips, links, detalles)
   surfaceTint: string; // tinte muy claro para fondos secundarios
+  receipt: TenantReceiptIdentity;
 }
 
 const TENANT_DISPLAY: Record<string, TenantDisplay> = {
@@ -25,6 +42,20 @@ const TENANT_DISPLAY: Record<string, TenantDisplay> = {
     color: "#7B1818",
     accent: "#C83828",
     surfaceTint: "#FBE9E7",
+    receipt: {
+      // Paridad exacta con el legacy: Trae_TituTiq imprime terceros.razsoc.
+      // Es intencional que NO sea la marca; reproduce la tirilla real.
+      name: "LIZETH STEPHANIA PORTILLA ROSERO",
+      nit: "1085320887-9",
+      lines: [
+        "LIDERES EN REPUESTOS Y MANTENIMIENTO DE MOTOS",
+        "Avenida Nueva Creacion Esquina Vargas",
+        "Tumaco - Nariño",
+        "Tel: 3104101080 / Correo: motoshop@gmail.com",
+        "Régimen No responsable de IVA",
+      ],
+      docTitle: "FACTURA DE VENTA POS",
+    },
   },
   masvital: {
     slug: "masvital",
@@ -39,11 +70,27 @@ const TENANT_DISPLAY: Record<string, TenantDisplay> = {
     color: "#1F4E2A",
     accent: "#84A33B",
     surfaceTint: "#E8F1DE",
+    receipt: {
+      name: "MAS VITAL MARKET",
+      nit: "1151970853-6",
+      lines: [
+        "Tienda Saludable y Funcional",
+        "Dir: CL 18 n25-94 esquina Centro",
+        "Pasto-Nariño",
+        "Tel: 3116978695",
+        "No Responsable De IVA",
+      ],
+      docTitle: "FACTURA DE VENTA POS",
+    },
   },
 };
 
 export function getTenantDisplay(slug: string): TenantDisplay | undefined {
   return TENANT_DISPLAY[slug];
+}
+
+export function getTenantReceipt(slug: string): TenantReceiptIdentity | undefined {
+  return TENANT_DISPLAY[slug]?.receipt;
 }
 
 export function getAllTenantDisplays(): TenantDisplay[] {

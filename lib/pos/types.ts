@@ -145,10 +145,34 @@ export interface CashSession {
   closingNotes?: string;
 }
 
+/** Totales autoritativos que devuelve el ERP (Decimal serializado). */
+export interface ServerSaleTotals {
+  subfven?: number;
+  totdct?: number;
+  totiva?: number;
+  totipo?: number;
+  totfven: number;
+}
+
 export interface SalePayload {
   id: string; // Idempotency key / UUID
   documentType: DocumentType;
   documentNumber: string;
+  /** Número real de factura devuelto por el ERP (facventas.numfven). */
+  numfven?: string;
+  /** Prefijo real de factura devuelto por el ERP (facventas.prefven). */
+  prefven?: string;
+  /** Totales autoritativos del ERP; la tirilla prioriza `serverTotals.totfven`. */
+  serverTotals?: ServerSaleTotals;
+  /** Código real de caja del ERP (facventas.codcaj, p. ej. "C1"). */
+  codcaj?: string;
+  /** Timestamp autoritativo del servidor, si la respuesta lo incluye. */
+  serverCreatedAt?: string;
+  /**
+   * True cuando la venta aún no tiene número oficial (p. ej. quedó en cola
+   * offline). La tirilla la marca como PROVISIONAL en vez de inventar uno.
+   */
+  provisional?: boolean;
   customer: Customer;
   items: CartItem[];
   totals: CartTotals;

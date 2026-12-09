@@ -16,12 +16,11 @@ import { ProductSearchModal } from "@/components/pos/ProductSearchModal";
 import { CartItemList } from "@/components/pos/CartItemList";
 import { PaymentModal } from "@/components/pos/PaymentModal";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
-import type { POSProduct } from "@/lib/pos/types";
+import type { POSProduct, PaymentEntry, SalePayload } from "@/lib/pos/types";
 
 export default function POSPage(): JSX.Element {
   const currentTenant = useAuthStore((s) => s.currentTenant) ?? "motoshop";
   const user = useAuthStore((s) => s.user);
-  const cashierName = user ?? "Cajero Principal";
 
   const setTenant = usePOSStore((s) => s.setTenant);
 
@@ -44,6 +43,13 @@ export default function POSPage(): JSX.Element {
   const setDocumentType = usePOSStore((s) => s.setDocumentType);
   const getTotals = usePOSStore((s) => s.getTotals);
 
+  // FIX 4: nombre del cajero. La sesión de caja manda; el username del login es
+  // el último recurso. LIMITACIÓN: /auth/me y el modelo de usuario solo exponen
+  // username (no hay nombre_completo/full_name), así que se conserva el login
+  // hasta que backend/perfil provean un nombre de display real. Este MISMO
+  // valor se envía como sale.cashier.
+  const cashierName = session?.cashier?.trim() || user?.trim() || "Cajero Principal";
+
   const totals = getTotals();
 
   // Productos para el catálogo rápido táctil
@@ -53,6 +59,8 @@ export default function POSPage(): JSX.Element {
   const [pendingSalesCount, setPendingSalesCount] = useState<number>(0);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [activeTabMobile, setActiveTabMobile] = useState<"CATALOGO" | "CARRITO">("CATALOGO");
+  // Borrador de factura para la previsualización antes de cobrar (view-only).
+  const [previewSale, setPreviewSale] = useState<SalePayload | null>(null);
 
   // Cargar sesión activa y productos iniciales
   useEffect(() => {
@@ -65,22 +73,59 @@ export default function POSPage(): JSX.Element {
       const products = await searchPOSProducts("", currentTenant);
       setQuickProducts(products);
 
-      const pending = await getPendingSales();
+      // La cola offline está aislada por tenant: solo cuenta lo de este negocio.
+      const pending = await getPendingSales(currentTenant);
       setPendingSalesCount(pending.length);
     }
     void initPOS();
   }, [currentTenant, setSession]);
 
-  // Sincronizar ventas offline
+  // Sincronizar ventas offline SOLO del tenant actual.
   async function handleSyncPending(): Promise<void> {
     setIsSyncing(true);
     try {
-      await flushPendingSales();
-      const pending = await getPendingSales();
+      await flushPendingSales(currentTenant);
+      const pending = await getPendingSales(currentTenant);
       setPendingSalesCount(pending.length);
     } finally {
       setIsSyncing(false);
     }
+  }
+
+  // Previsualizar la FACTURA DEL CARRITO ACTUAL antes de cobrar.
+  // NO envía la venta, NO limpia el carrito y NO imprime: es solo un borrador
+  // (provisional, sin número oficial) para que el cajero valide cómo se verá.
+  function handlePreviewInvoice(): void {
+    if (cart.length === 0) return;
+
+    const draftTotals = getTotals();
+    const draftPayments: PaymentEntry[] = [
+      {
+        id: `preview-pay-${Date.now()}`,
+        method: "EFECTIVO",
+        amount: draftTotals.total,
+      },
+    ];
+
+    const draft: SalePayload = {
+      id: `preview-${Date.now()}`,
+      documentType,
+      documentNumber: "",
+      customer,
+      items: [...cart],
+      totals: draftTotals,
+      payments: draftPayments,
+      cashReceived: 0,
+      changeGiven: 0,
+      sessionId: session?.id,
+      cashier: cashierName,
+      tenant: currentTenant,
+      createdAt: new Date().toISOString(),
+      status: "COMPLETED",
+      provisional: true,
+    };
+
+    setPreviewSale(draft);
   }
 
   // Lista de categorías únicas para los filtros rápidos
@@ -418,11 +463,25 @@ export default function POSPage(): JSX.Element {
                   </span>
                 </div>
 
+                {/* Previsualizar la factura con el carrito actual (sin cobrar) */}
+                <button
+                  type="button"
+                  onClick={handlePreviewInvoice}
+                  disabled={cart.length === 0}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-border bg-surface-alt py-2.5 text-xs font-bold text-primary hover:bg-surface-dark hover:text-text-inverse active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </svg>
+                  <span>Previsualizar factura</span>
+                </button>
+
                 {/* Botón Principal de Cobro Desktop */}
                 <button
                   type="button"
                   onClick={openPaymentModal}
-                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-primary py-3.5 text-base font-black text-primary-fg shadow-lg hover:bg-primary-dark active:scale-95 transition-all"
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-primary py-3.5 text-base font-black text-primary-fg shadow-lg hover:bg-primary-dark active:scale-95 transition-all"
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-5 w-5">
                     <rect x="2" y="5" width="20" height="14" rx="2" />
@@ -452,16 +511,28 @@ export default function POSPage(): JSX.Element {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={openPaymentModal}
-              className="flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-black text-primary-fg shadow-md active:scale-95 transition-all"
-            >
-              <span>Cobrar</span>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4">
-                <polyline points="9 18 15 12 9 6" />
-              </svg>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePreviewInvoice}
+                disabled={cart.length === 0}
+                className="rounded-xl border border-surface-dark-alt bg-surface-dark-alt px-3 py-2.5 text-xs font-bold text-text-inverse hover:bg-surface-dark active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
+                title="Previsualizar factura (sin imprimir)"
+              >
+                Ver
+              </button>
+
+              <button
+                type="button"
+                onClick={openPaymentModal}
+                className="flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-black text-primary-fg shadow-md active:scale-95 transition-all"
+              >
+                <span>Cobrar</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4">
+                  <polyline points="9 18 15 12 9 6" />
+                </svg>
+              </button>
+            </div>
           </div>
         </aside>
       )}
@@ -472,14 +543,30 @@ export default function POSPage(): JSX.Element {
         tenant={currentTenant}
         cashierName={cashierName}
         onSaleComplete={() => {
-          // Actualizar conteos
+          // Refrescar el conteo de pendientes (aislado por tenant) sin imprimir.
+          void (async () => {
+            const pending = await getPendingSales(currentTenant);
+            setPendingSalesCount(pending.length);
+          })();
         }}
       />
       {isReceiptOpen && lastSale && (
         <ReceiptPrint
           sale={lastSale}
-          tenant={currentTenant}
+          tenant={lastSale.tenant}
+          cashier={cashierName}
           onClose={closeReceipt}
+        />
+      )}
+
+      {/* Previsualización del carrito ANTES de cobrar: view-only, no imprime. */}
+      {previewSale && (
+        <ReceiptPrint
+          sale={previewSale}
+          tenant={previewSale.tenant}
+          cashier={cashierName}
+          preview
+          onClose={() => setPreviewSale(null)}
         />
       )}
     </div>

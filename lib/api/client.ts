@@ -33,8 +33,11 @@ export async function apiFetch(
     ...init,
     credentials: "include",
     headers: {
-      ...init?.headers,
+      // Un `X-Tenant` explícito del caller SIEMPRE gana; el tenant del store
+      // solo se inyecta cuando el caller no fijó uno. Esto es crítico para el
+      // flush offline: cada venta encolada viaja a su propio tenant.
       ...tenantHeaders,
+      ...init?.headers,
     },
   });
 
@@ -69,8 +72,9 @@ export async function apiFetch(
       ...init,
       credentials: "include",
       headers: {
-        ...init?.headers,
+        // Mismo criterio: el `X-Tenant` explícito del caller prevalece.
         ...retryHeaders,
+        ...init?.headers,
       },
     });
   }
