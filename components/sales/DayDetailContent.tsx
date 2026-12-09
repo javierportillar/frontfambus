@@ -110,6 +110,10 @@ export function DayDetailContent({ date }: DayDetailContentProps): JSX.Element {
       setFilterFormaPago={setFilterFormaPago}
       abcMap={abcMap.data}
       onProductClick={(sku) => router.push(`/dashboards/productos/${encodeURIComponent(sku)}`)}
+      onRefresh={() => {
+        void Promise.all([detail.mutate(), invoices.mutate()]);
+      }}
+      isRefreshing={detail.isValidating || invoices.isValidating}
     />
   );
 }
@@ -138,6 +142,8 @@ interface DayContentProps {
   setFilterFormaPago: (v: string | null) => void;
   abcMap?: ProductAbcMap;
   onProductClick: (sku: string) => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }
 
 function DayContent({
@@ -151,6 +157,8 @@ function DayContent({
   setFilterFormaPago,
   abcMap,
   onProductClick,
+  onRefresh,
+  isRefreshing,
 }: DayContentProps): JSX.Element {
   const [verificando, setVerificando] = useState<DayInvoice | null>(null);
   // Una sola consulta por día: el mapa se cruza con las facturas ya cargadas.
@@ -338,8 +346,23 @@ function DayContent({
                   Quitar filtro
                 </button>
               )}
-              <span className="ml-auto text-text-muted">
-                {facturasFiltradas.length} de {invoices.data.invoices.length}
+              <span className="ml-auto flex items-center gap-2 text-text-muted">
+                <span>
+                  {facturasFiltradas.length} de {invoices.data.invoices.length}
+                </span>
+                {onRefresh && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRefresh();
+                      void verificadas.mutate();
+                    }}
+                    disabled={isRefreshing}
+                    className="rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-text-secondary hover:bg-surface-alt disabled:opacity-50"
+                  >
+                    {isRefreshing ? "Actualizando…" : "↻ Actualizar"}
+                  </button>
+                )}
               </span>
             </div>
 
@@ -360,7 +383,22 @@ function DayContent({
             </div>
           </>
         ) : (
-          <p className="py-4 text-center text-sm text-text-muted">Sin facturas en este día.</p>
+          <div className="flex flex-col items-center gap-2 py-4 text-center text-sm text-text-muted">
+            <p>Sin facturas en este día.</p>
+            {onRefresh && (
+              <button
+                type="button"
+                onClick={() => {
+                  onRefresh();
+                  void verificadas.mutate();
+                }}
+                disabled={isRefreshing}
+                className="rounded-lg border border-border bg-surface px-3 py-1 text-xs font-semibold text-text-secondary hover:bg-surface-alt disabled:opacity-50"
+              >
+                {isRefreshing ? "Actualizando…" : "↻ Actualizar"}
+              </button>
+            )}
+          </div>
         )}
       </Collapsible>
 

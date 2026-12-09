@@ -121,18 +121,28 @@ export function CajaTab(): JSX.Element {
           <h2 className="text-base font-bold text-text-primary">Cierre de caja</h2>
           <p className="text-xs text-text-muted">Z-report del día — desglose por forma de pago y lista de facturas.</p>
         </div>
-        <label className="text-xs font-semibold uppercase tracking-[0.16em] text-text-muted">
-          Día
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setFilterForma(null);
-            }}
-            className="mt-1 block rounded-xl border border-border bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
-          />
-        </label>
+        <div className="flex items-end gap-2">
+          <label className="text-xs font-semibold uppercase tracking-[0.16em] text-text-muted">
+            Día
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => {
+                setDate(e.target.value);
+                setFilterForma(null);
+              }}
+              className="mt-1 block rounded-xl border border-border bg-surface px-3 py-2 text-sm font-normal normal-case tracking-normal text-text-primary outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => void closure.mutate()}
+            disabled={closure.isValidating}
+            className="rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold text-text-secondary hover:bg-surface-alt disabled:opacity-50"
+          >
+            {closure.isValidating ? "Actualizando…" : "↻ Actualizar"}
+          </button>
+        </div>
       </div>
 
       {/* Cierre de caja */}

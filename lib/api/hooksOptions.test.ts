@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_METRICS_REFRESH_INTERVAL,
+  LIVE_SALES_DEDUP_MS,
+  LIVE_SALES_METRICS_OPTIONS,
+  LIVE_SALES_REFRESH_INTERVAL,
   PURCHASES_DAY_METRICS_OPTIONS,
   buildComprasProveedorPerfilUrl,
+  esFechaAbiertaVentas,
+  esMesActualOAbierto,
+  resolveMetricsDedupingInterval,
   resolveMetricsKeepPreviousData,
   resolveMetricsRefreshInterval,
 } from "./hooks";
@@ -42,5 +48,23 @@ describe("metrics refresh interval policy", () => {
   it("allows configuring custom refresh interval via options", () => {
     expect(resolveMetricsRefreshInterval({ refreshInterval: 60_000 })).toBe(60_000);
     expect(resolveMetricsRefreshInterval({ refreshInterval: 0 })).toBe(0);
+  });
+
+  it("enables fast refresh and short deduping only for live open sales dates and months", () => {
+    const ref = new Date("2026-12-09T15:00:00Z"); // 10:00 Colombia
+    expect(esFechaAbiertaVentas("2026-12-09", ref)).toBe(true);
+    expect(esFechaAbiertaVentas("2026-12-08", ref)).toBe(true);
+    expect(esFechaAbiertaVentas("2026-12-07", ref)).toBe(true);
+    expect(esFechaAbiertaVentas("2026-12-06", ref)).toBe(false);
+    expect(esMesActualOAbierto("2026-12", ref)).toBe(true);
+    expect(esMesActualOAbierto("2026-11", ref)).toBe(false);
+
+    expect(resolveMetricsRefreshInterval(LIVE_SALES_METRICS_OPTIONS)).toBe(
+      LIVE_SALES_REFRESH_INTERVAL,
+    );
+    expect(resolveMetricsDedupingInterval(LIVE_SALES_METRICS_OPTIONS)).toBe(
+      LIVE_SALES_DEDUP_MS,
+    );
+    expect(resolveMetricsDedupingInterval()).toBe(60_000);
   });
 });

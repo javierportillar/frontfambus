@@ -195,15 +195,54 @@ interface CohortesResponse {
 
 const DEDUP_METRICS = 60_000; // 1 min (DT-F3-10)
 export const DEFAULT_METRICS_REFRESH_INTERVAL = 300_000; // 5 min default (DT-PERF-CACHE)
+export const LIVE_SALES_REFRESH_INTERVAL = 10_000; // 10 s para facturas recién creadas en Hermes
+export const LIVE_SALES_DEDUP_MS = 2_000;
 
 export interface UseMetricsOptions {
   keepPreviousData?: boolean;
   refreshInterval?: number;
+  dedupingInterval?: number;
+  cache?: RequestCache;
 }
 
 export const PURCHASES_DAY_METRICS_OPTIONS = {
   keepPreviousData: false,
 } satisfies UseMetricsOptions;
+
+export const LIVE_SALES_METRICS_OPTIONS = {
+  refreshInterval: LIVE_SALES_REFRESH_INTERVAL,
+  dedupingInterval: LIVE_SALES_DEDUP_MS,
+  cache: "no-store",
+} satisfies UseMetricsOptions;
+
+export function hoyColombiaISO(ahora: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(ahora);
+}
+
+export function esFechaAbiertaVentas(
+  fecha: string | null | undefined,
+  ahora: Date = new Date(),
+): boolean {
+  if (!fecha || !/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return false;
+  const hoyMs = Date.parse(`${hoyColombiaISO(ahora)}T00:00:00Z`);
+  const fechaMs = Date.parse(`${fecha}T00:00:00Z`);
+  if (!Number.isFinite(hoyMs) || !Number.isFinite(fechaMs)) return false;
+  const diffDias = (hoyMs - fechaMs) / 86_400_000;
+  return diffDias <= 2 && diffDias >= -1;
+}
+
+export function esMesActualOAbierto(
+  month: string | null | undefined,
+  ahora: Date = new Date(),
+): boolean {
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) return false;
+  return month >= hoyColombiaISO(ahora).slice(0, 7);
+}
 
 export function resolveMetricsKeepPreviousData(options?: UseMetricsOptions): boolean {
   return options?.keepPreviousData ?? true;
@@ -211,6 +250,10 @@ export function resolveMetricsKeepPreviousData(options?: UseMetricsOptions): boo
 
 export function resolveMetricsRefreshInterval(options?: UseMetricsOptions): number {
   return options?.refreshInterval ?? DEFAULT_METRICS_REFRESH_INTERVAL;
+}
+
+export function resolveMetricsDedupingInterval(options?: UseMetricsOptions): number {
+  return options?.dedupingInterval ?? Math.max(DEDUP_METRICS, 10_000);
 }
 
 function useMetrics<T>(key: string | null, options?: UseMetricsOptions): {
@@ -237,14 +280,15 @@ function useMetrics<T>(key: string | null, options?: UseMetricsOptions): {
       ? ["_no_tenant", key]
       : null;
 
-  const fetcher = (k: readonly [string, string]): Promise<T> => apiFetchJson<T>(k[1]);
+  const fetcher = (k: readonly [string, string]): Promise<T> =>
+    apiFetchJson<T>(k[1], options?.cache ? { cache: options.cache } : undefined);
 
   const { data, error, isLoading, isValidating, mutate } = useSWR<T>(swrKey, fetcher, {
     revalidateOnFocus: true,
     revalidateOnReconnect: true,
     refreshWhenHidden: false,
     refreshWhenOffline: false,
-    dedupingInterval: Math.max(DEDUP_METRICS, 10_000),
+    dedupingInterval: resolveMetricsDedupingInterval(options),
     refreshInterval: resolveMetricsRefreshInterval(options),
     // Sensitive views can opt out so data from a previous key/tenant is never retained.
     keepPreviousData: resolveMetricsKeepPreviousData(options),
@@ -295,7 +339,11 @@ interface SalesSummaryV2 {
 }
 
 export function useSalesSummaryV2() {
-  return useMetrics<SalesSummaryV2>("/api/metrics/sales-summary-v2");
+  return useMetrics<SalesSummaryV2>("/api/metrics/sales-summary-v2", {
+    refreshInterval: 15_000,
+    dedupingInterval: LIVE_SALES_DEDUP_MS,
+    cache: "no-store",
+  });
 }
 
 // ── V1.8: Daily Month ─────────────────────────────────────────────────
@@ -316,7 +364,12 @@ interface SalesDailyMonth {
 }
 
 export function useSalesDailyMonth(month: string) {
-  return useMetrics<SalesDailyMonth>(`/api/metrics/sales-daily-month?month=${month}`);
+  return useMetrics<SalesDailyMonth>(
+    `/api/metrics/sales-daily-month?month=${month}`,
+    esMesActualOAbierto(month)
+      ? { refreshInterval: 15_000, dedupingInterval: LIVE_SALES_DEDUP_MS, cache: "no-store" }
+      : undefined,
+  );
 }
 
 // ── V1.8: Forecast Monthly ────────────────────────────────────────────
@@ -642,6 +695,7 @@ export interface SalesDayDetailResponse {
 export function useSalesDayDetail(date: string | null) {
   return useMetrics<SalesDayDetailResponse>(
     date ? `/api/metrics/sales-day-detail?date=${date}` : null,
+    esFechaAbiertaVentas(date) ? LIVE_SALES_METRICS_OPTIONS : undefined,
   );
 }
 
@@ -743,6 +797,7 @@ export interface CashClosureResponse {
 export function useCashClosure(date: string | null) {
   return useMetrics<CashClosureResponse>(
     date ? `/api/metrics/cash-closure?date=${date}` : null,
+    esFechaAbiertaVentas(date) ? LIVE_SALES_METRICS_OPTIONS : undefined,
   );
 }
 
@@ -839,6 +894,7 @@ export interface SalesDayInvoicesResponse {
 export function useSalesDayInvoices(date: string | null) {
   return useMetrics<SalesDayInvoicesResponse>(
     date ? `/api/metrics/sales-day-invoices?date=${date}` : null,
+    esFechaAbiertaVentas(date) ? LIVE_SALES_METRICS_OPTIONS : undefined,
   );
 }
 
