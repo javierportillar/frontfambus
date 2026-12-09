@@ -110,10 +110,13 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
     // Nodo del negocio para lecturas (métricas, catálogo, listas) y para
     // crear verificaciones bancarias: Render no automatiza el banco y pagar su
     // 503 previo solo agrega latencia antes de caer al nodo local del tenant.
+    const nodoBancoPropio = isBankCreate ? resolveTenantNodeBase(tenant) : null;
     const nodoLectura =
-      (req.method === "GET" && !isBankJobPoll) || isBankCreate
+      req.method === "GET" && !isBankJobPoll
         ? resolveTenantNodeBase(tenant)
-        : null;
+        : isBankCreate
+          ? null
+          : null;
     const pinnedBase = isBankJobPoll
       ? bankNodeBaseForLabel(req.headers.get("x-bank-node"))
       : null;
@@ -142,6 +145,40 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
       resp = await fetchFromBase(distinctBase, pathAndQuery, init);
       isFallback = true;
       base = distinctBase;
+    } else if (nodoBancoPropio) {
+      // Crear verificación bancaria: NUNCA debe cascadear a Render ni al PC del
+      // otro negocio (devolvería `tenant_no_servido`: "Este nodo no atiende este negocio").
+      let respuestaNodo: Response | null = null;
+      for (let intento = 0; intento < 2; intento++) {
+        try {
+          respuestaNodo = await fetchFromBase(nodoBancoPropio, pathAndQuery, init);
+          if (respuestaNodo.status < 500) break;
+        } catch {
+          respuestaNodo = null;
+        }
+        if (intento === 0) {
+          await new Promise((listo) => setTimeout(listo, 700));
+        }
+      }
+      if (respuestaNodo === null || respuestaNodo.status >= 500) {
+        const nodoEtiqueta = bankNodeLabelForBase(nodoBancoPropio);
+        return NextResponse.json(
+          {
+            detail: {
+              error_codigo: "nodo_no_disponible",
+              message:
+                "La PC de este negocio no responde para verificar en Bancolombia. Reintenta en unos segundos.",
+            },
+          },
+          {
+            status: 503,
+            headers: nodoEtiqueta ? { "x-bank-node": nodoEtiqueta } : undefined,
+          },
+        );
+      }
+      resp = respuestaNodo;
+      isFallback = true;
+      base = nodoBancoPropio;
     } else if (nodoLectura) {
       // Lecturas: primero el nodo del negocio. El primario (Render) queda como
       // ÚLTIMO recurso, no como primero: estaba caído y cada request pagaba su

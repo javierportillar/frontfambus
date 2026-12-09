@@ -1311,12 +1311,19 @@ export function PaymentModal({
                 )}
 
                 {bankStartError && (
-                  <p
+                  <div
                     role="alert"
-                    className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-medium text-rose-900"
+                    className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-medium text-rose-900"
                   >
-                    {bankStartError}
-                  </p>
+                    <p>{bankStartError}</p>
+                    <button
+                      type="button"
+                      onClick={() => void handleVerificarTransferencia()}
+                      className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
+                    >
+                      Reintentar
+                    </button>
+                  </div>
                 )}
 
                 {bankTimedOut && (
@@ -1706,12 +1713,19 @@ export function PaymentModal({
                 )}
 
                 {bankStartError && (
-                  <p
+                  <div
                     role="alert"
-                    className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-medium text-rose-900"
+                    className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-medium text-rose-900"
                   >
-                    {bankStartError}
-                  </p>
+                    <p>{bankStartError}</p>
+                    <button
+                      type="button"
+                      onClick={() => void handleVerificarTransferencia()}
+                      className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
+                    >
+                      Reintentar
+                    </button>
+                  </div>
                 )}
 
                 {bankTimedOut && (

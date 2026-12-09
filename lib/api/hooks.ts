@@ -8,12 +8,14 @@ import { isValidCustomerId } from "@/lib/clientes/routes";
 import { sendChatMessage, type ChatReply } from "./chat";
 import { listarComprobantesFoto, type ComprobanteFotoRef } from "./pos";
 import {
+  BankNodeError,
   esEstadoFinal,
   getBankVerification,
   listarVentasVerificadas,
   type BankJob,
   type VentaVerificada,
 } from "@/lib/erp/bank";
+import { ErpApiError } from "@/lib/erp/errors";
 import {
   type ClusterStatus,
   type ClusterNodeStatus,
@@ -2897,7 +2899,22 @@ export function useBankVerification(
 
   const { data, error, isLoading, isValidating, mutate } = useSWR<BankJob>(
     swrKey,
-    () => getBankVerification(jobId as string),
+    async () => {
+      try {
+        return await getBankVerification(jobId as string);
+      } catch (err) {
+        const esClienteTerminal =
+          err instanceof BankNodeError ||
+          (err instanceof ErpApiError && err.status < 500);
+        if (esClienteTerminal) {
+          throw err;
+        }
+        // Corte transitorio de red o 502/530 del túnel mientras Chrome corre:
+        // reintenta una vez tras breve pausa antes de abortar el sondeo.
+        await new Promise((listo) => setTimeout(listo, 700));
+        return getBankVerification(jobId as string);
+      }
+    },
     {
       revalidateOnFocus: true,
       revalidateOnReconnect: true,

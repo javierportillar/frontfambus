@@ -468,5 +468,33 @@ describe("Proxy route · reintento antes de despertar a Render", () => {
       nodo: "motoshop-local",
     });
   });
+
+  it("POST /api/erp/bank/verificaciones con masvital caido nunca cae a motoshop-local ni a Render", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error("connect ECONNREFUSED"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const req = new NextRequest("http://localhost/api/erp/bank/verificaciones", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-tenant": "masvital",
+      },
+      body: JSON.stringify({ valor: "44790.00" }),
+    });
+
+    const res = await POST(req, {
+      params: { path: ["erp", "bank", "verificaciones"] },
+    });
+
+    expect(res.status).toBe(503);
+    const urls = fetchMock.mock.calls.map((c) => String(c[0]));
+    expect(urls.length).toBe(2);
+    expect(urls.every((u) => u.includes("masvital-local"))).toBe(true);
+    expect(urls.some((u) => u.includes("motoshop-local"))).toBe(false);
+    expect(urls.some((u) => u.includes("api.fragloesja.uk"))).toBe(false);
+    await expect(res.json()).resolves.toMatchObject({
+      detail: { error_codigo: "nodo_no_disponible" },
+    });
+  });
 });
 

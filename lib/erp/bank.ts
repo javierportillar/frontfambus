@@ -312,6 +312,7 @@ const MENSAJES_ERROR_VERIFICACION: Record<string, string> = {
   portal_no_disponible: "El portal de Bancolombia no respondió a tiempo. Puedes volver a intentar ahora.",
   credencial_invalida: "Las credenciales del banco no son válidas en este nodo.",
   sesion_expirada: "La sesión del banco expiró. El nodo iniciará una nueva al reintentar.",
+  nodo_no_disponible: "La PC del negocio no responde en este momento. Espera unos segundos y pulsa Reintentar.",
 };
 
 const MENSAJE_ERROR_VERIFICACION_GENERICO =
