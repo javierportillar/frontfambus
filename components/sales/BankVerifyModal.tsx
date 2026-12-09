@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { BankCandidato } from "@/lib/erp/bank";
+import type { BankCandidato, VentaVerificada } from "@/lib/erp/bank";
 import { BankDiagnosticoPanel } from "@/components/sales/BankDiagnosticoPanel";
 import {
   formatSpanishLongDate,
@@ -40,6 +40,8 @@ export interface BankVerifyModalProps {
   referencia: string;
   /** Estado de la cola para esta factura. `undefined` = todavía no se pidió. */
   sesion?: EstadoSesion;
+  /** Resultado guardado previamente en Supabase (visible desde cualquier dispositivo). */
+  verificada?: VentaVerificada | null;
   /** 1 = se está corriendo; 2 = primera en espera; `null` = no está en la cola. */
   posicion: number | null;
   /** Cuántas verificaciones hay en la cola en total. */
@@ -68,6 +70,7 @@ export function BankVerifyModal({
   fecha,
   referencia,
   sesion,
+  verificada,
   posicion,
   total,
   onVerificar,
@@ -82,8 +85,26 @@ export function BankVerifyModal({
     (indice, etapa, i) => (pct >= etapa.pct ? i : indice),
     -1,
   );
+  const candidatoGuardado: BankCandidato | null =
+    !sesion && verificada?.estado === "verificado"
+      ? {
+          id: verificada.job_id || `${verificada.cod_clase}-${verificada.num_documento}`,
+          valor: verificada.valor,
+          pagadorNombre: verificada.pagador,
+          referencia: verificada.referencia,
+          fecha: verificada.fecha_movimiento || verificada.fecha_venta,
+        }
+      : null;
   const candidato: BankCandidato | null =
-    sesion?.estado === "resuelto" ? (sesion.candidato ?? null) : null;
+    sesion?.estado === "resuelto"
+      ? (sesion.candidato ?? null)
+      : candidatoGuardado;
+  const duracionConfirmada =
+    sesion?.estado === "resuelto"
+      ? sesion.duracionSegundos
+      : !sesion && verificada?.estado === "verificado"
+        ? (verificada.duracion_segundos ?? undefined)
+        : undefined;
   const ambiguos: BankCandidato[] =
     sesion?.estado === "ambiguo" ? (sesion.candidatos ?? []) : [];
 
@@ -324,13 +345,14 @@ export function BankVerifyModal({
               <p className="text-sm font-bold text-emerald-900">
                 Pago encontrado
               </p>
-              {sesion?.duracionSegundos !== undefined && (
+              {duracionConfirmada !== undefined &&
+                formatoDuracionVerificacion(duracionConfirmada) && (
                 <span
                   data-testid="bank-verify-duracion"
                   className="inline-flex items-center gap-1 rounded-md bg-emerald-600/15 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-800"
                 >
                   ⏱️ Verificado en{" "}
-                  {formatoDuracionVerificacion(sesion.duracionSegundos)}
+                  {formatoDuracionVerificacion(duracionConfirmada)}
                 </span>
               )}
             </div>
@@ -392,7 +414,8 @@ export function BankVerifyModal({
               ? "En cola"
               : corriendo
                 ? "Consultando…"
-                : sesion?.estado === "resuelto"
+                : sesion?.estado === "resuelto" ||
+                    (!sesion && verificada?.estado === "verificado")
                   ? "Verificar de nuevo"
                   : sesion?.estado === "fallido"
                     ? "Reintentar verificación"

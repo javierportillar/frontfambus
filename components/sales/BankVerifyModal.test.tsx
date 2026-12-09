@@ -145,4 +145,29 @@ describe("BankVerifyModal", () => {
     expect(panel.textContent).toContain("Iniciar sesión");
     expect(panel.textContent).toContain("disabled");
   });
+
+  it("en otro dispositivo muestra la verificación y duración guardadas en Supabase aunque no haya sesión local", () => {
+    montar({
+      verificada: {
+        cod_clase: "S15",
+        num_documento: "4771",
+        fecha_venta: "2026-12-08",
+        valor: "3800.00",
+        estado: "verificado",
+        pagador: "DENIS LIZETH",
+        referencia: "0092055984",
+        fecha_movimiento: "2026-12-08",
+        job_id: "job-db",
+        verificado_por: "admin",
+        verificado_at: "2026-12-09T15:10:52Z",
+        duracion_segundos: 7,
+      },
+    });
+
+    const bloque = screen.getByTestId("bank-verify-confirmation");
+    expect(bloque.textContent).toContain("DENIS LIZETH");
+    expect(bloque.textContent).toContain("3.800");
+    expect(screen.getByTestId("bank-verify-duracion").textContent).toContain("7 s");
+    expect(screen.getByRole("button", { name: /verificar de nuevo/i })).toBeDefined();
+  });
 });

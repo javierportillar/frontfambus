@@ -147,4 +147,19 @@ describe("InvoiceCard · verificación guardada", () => {
     expect(screen.getByTestId("venta-verificada")).toBeDefined();
     expect(screen.queryByRole("button", { name: /verificar/i })).toBeNull();
   });
+
+  it("muestra la duración persistida en base de datos en el chip verificado", () => {
+    render(
+      <InvoiceCard
+        invoice={factura()}
+        fechaDia={isoDeHace(0)}
+        onVerify={vi.fn()}
+        verificada={guardada({ duracion_segundos: 29 })}
+      />,
+    );
+    expandir();
+    const chip = screen.getByTestId("venta-verificada");
+    expect(chip.textContent).toContain("⏱️ 29 s");
+    expect(screen.getByTestId("venta-verificada-duracion").textContent).toContain("29 s");
+  });
 });

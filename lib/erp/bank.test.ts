@@ -896,4 +896,55 @@ describe("verificaciones guardadas de una venta", () => {
     expect(job.actualizado_en).toBe("2026-11-30T10:00:18Z");
     expect(job.duracion_segundos).toBe(18);
   });
+
+  it("listarVentasVerificadas y guardarVerificacionVenta preservan duracion_segundos (con fallback ante 422)", async () => {
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(200, {
+        fecha: "2026-12-08",
+        supabase: true,
+        items: [
+          {
+            cod_clase: "S15",
+            num_documento: "4771",
+            fecha_venta: "2026-12-08",
+            valor: "3800.00",
+            estado: "verificado",
+            pagador: "DENIS LIZETH",
+            referencia: "0092055984",
+            fecha_movimiento: "2026-12-08",
+            job_id: "job-7",
+            verificado_por: "admin",
+            verificado_at: "2026-12-09T15:10:52Z",
+            duracion_segundos: 7,
+          },
+        ],
+      }),
+    );
+
+    const items = await listarVentasVerificadas("2026-12-08");
+    expect(items[0]?.duracion_segundos).toBe(7);
+
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse(422, { detail: "Extra inputs are not permitted" }),
+    );
+    mockedFetch.mockResolvedValueOnce(jsonResponse(200, { guardado: true }));
+
+    const ok = await guardarVerificacionVenta({
+      codClase: "S15",
+      numDocumento: "4771",
+      fechaVenta: "2026-12-08",
+      valor: 3800,
+      estado: "verificado",
+      jobId: "job-7",
+      duracionSegundos: 7,
+    });
+    expect(ok).toBe(true);
+    expect(mockedFetch).toHaveBeenCalledTimes(3);
+    expect(JSON.parse(String(mockedFetch.mock.calls[1]?.[1]?.body))).toMatchObject({
+      duracion_segundos: 7,
+    });
+    expect(
+      JSON.parse(String(mockedFetch.mock.calls[2]?.[1]?.body)).duracion_segundos,
+    ).toBeUndefined();
+  });
 });

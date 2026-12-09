@@ -19,6 +19,7 @@ import {
 import {
   collectInvoiceFormasPago,
   diasAtras,
+  formatoDuracionVerificacion,
   invoiceIncludesFormaPago,
   puedeVerificarPago,
   valorVerificacionFactura,
@@ -171,6 +172,21 @@ function DayContent({
           : job.estado === "ambiguo"
             ? "ambiguo"
             : "sin_coincidencia";
+      let duracionSegundos =
+        typeof job.duracion_segundos === "number" &&
+        Number.isFinite(job.duracion_segundos)
+          ? Math.max(1, Math.round(job.duracion_segundos))
+          : undefined;
+      if (duracionSegundos === undefined && job.creado_en && job.actualizado_en) {
+        const diff = Math.round(
+          (new Date(job.actualizado_en).getTime() -
+            new Date(job.creado_en).getTime()) /
+            1000,
+        );
+        if (Number.isFinite(diff) && diff >= 0) {
+          duracionSegundos = Math.max(1, diff);
+        }
+      }
       void guardarVerificacionVenta({
         codClase: pedido.codClase,
         numDocumento: pedido.numDocumento,
@@ -181,6 +197,7 @@ function DayContent({
         pagador: candidato?.pagadorNombre,
         referencia: candidato?.referencia,
         fechaMovimiento: candidato?.fecha,
+        duracionSegundos,
       }).then((guardado) => {
         if (guardado) void verificadas.mutate();
       });
@@ -361,6 +378,9 @@ function DayContent({
         sesion={
           verificando ? cola.sesiones[claveFactura(verificando)] : undefined
         }
+        verificada={
+          verificando ? (mapaVerificadas.get(claveFactura(verificando)) ?? null) : null
+        }
         posicion={verificando ? cola.posicion(claveFactura(verificando)) : null}
         total={cola.total}
         onVerificar={() => {
@@ -486,6 +506,12 @@ export function InvoiceCard({
   const tienePagoMixto = Boolean(invoice.pagos && invoice.pagos.length > 1);
   const pagoConfirmado = verificada?.estado === "verificado" ? verificada : null;
   const yaConsultada = verificada?.estado === "sin_coincidencia" ? verificada : null;
+  const duracionVerificacion = formatoDuracionVerificacion(
+    pagoConfirmado?.duracion_segundos,
+  );
+  const duracionSinCoincidencia = formatoDuracionVerificacion(
+    yaConsultada?.duracion_segundos,
+  );
   return (
     <Collapsible
       className="bg-surface-alt/30"
@@ -538,6 +564,14 @@ export function InvoiceCard({
           <span className="font-mono">
             {formatMoneyFull(Number(pagoConfirmado.valor))}
           </span>
+          {duracionVerificacion && (
+            <span
+              data-testid="venta-verificada-duracion"
+              className="font-mono text-emerald-800/80"
+            >
+              ⏱️ {duracionVerificacion}
+            </span>
+          )}
           {pagoConfirmado.verificado_por && (
             <span className="text-emerald-800/70">
               por {pagoConfirmado.verificado_por}
@@ -557,7 +591,7 @@ export function InvoiceCard({
                   : pagoConfirmado
                     ? "Ya verificado. Podés volver a consultar el banco."
                     : yaConsultada
-                      ? "Se consultó el banco y no había pago ese día."
+                      ? `Se consultó el banco y no había pago ese día${duracionSinCoincidencia ? ` (⏱️ ${duracionSinCoincidencia})` : ""}.`
                       : "¿El pago entró a la cuenta? Se consulta el día de la venta."}
             </span>
             {tienePagoMixto && valorVerificar !== invoice.total && (

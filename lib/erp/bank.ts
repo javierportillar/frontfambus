@@ -801,6 +801,7 @@ export interface VentaVerificada {
   job_id: string;
   verificado_por: string;
   verificado_at: string;
+  duracion_segundos?: number | null;
 }
 
 function texto(valor: unknown): string {
@@ -826,6 +827,12 @@ function parseVentaVerificada(raw: unknown): VentaVerificada {
     job_id: texto(data.job_id),
     verificado_por: texto(data.verificado_por),
     verificado_at: texto(data.verificado_at),
+    duracion_segundos:
+      typeof data.duracion_segundos === "number" &&
+      Number.isFinite(data.duracion_segundos) &&
+      data.duracion_segundos >= 0
+        ? Math.round(data.duracion_segundos)
+        : null,
   };
 }
 
@@ -863,6 +870,7 @@ export interface GuardarVerificacionVentaInput {
   pagador?: string;
   referencia?: string;
   fechaMovimiento?: string;
+  duracionSegundos?: number;
 }
 
 /**
@@ -875,28 +883,46 @@ export interface GuardarVerificacionVentaInput {
 export async function guardarVerificacionVenta(
   input: GuardarVerificacionVentaInput,
 ): Promise<boolean> {
-  try {
-    const resp = await apiFetch(
-      `${BANK_BASE}/ventas/${encodeURIComponent(input.codClase)}/${encodeURIComponent(
-        input.numDocumento,
-      )}/verificacion`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Request-Id": generateRequestId(),
-        },
-        body: JSON.stringify({
-          fecha_venta: input.fechaVenta,
-          valor: formatBankValor(input.valor),
-          estado: input.estado,
-          ...(input.jobId ? { job_id: input.jobId } : {}),
-          ...(input.pagador ? { pagador: input.pagador } : {}),
-          ...(input.referencia ? { referencia: input.referencia } : {}),
-          ...(input.fechaMovimiento ? { fecha_movimiento: input.fechaMovimiento } : {}),
-        }),
+  const url = `${BANK_BASE}/ventas/${encodeURIComponent(input.codClase)}/${encodeURIComponent(
+    input.numDocumento,
+  )}/verificacion`;
+  const baseBody: Record<string, unknown> = {
+    fecha_venta: input.fechaVenta,
+    valor: formatBankValor(input.valor),
+    estado: input.estado,
+    ...(input.jobId ? { job_id: input.jobId } : {}),
+    ...(input.pagador ? { pagador: input.pagador } : {}),
+    ...(input.referencia ? { referencia: input.referencia } : {}),
+    ...(input.fechaMovimiento ? { fecha_movimiento: input.fechaMovimiento } : {}),
+  };
+  const duracion =
+    typeof input.duracionSegundos === "number" &&
+    Number.isFinite(input.duracionSegundos) &&
+    input.duracionSegundos >= 0
+      ? Math.round(input.duracionSegundos)
+      : undefined;
+  const payload =
+    duracion !== undefined
+      ? { ...baseBody, duracion_segundos: duracion }
+      : baseBody;
+
+  const enviar = (cuerpo: Record<string, unknown>) =>
+    apiFetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Request-Id": generateRequestId(),
       },
-    );
+      body: JSON.stringify(cuerpo),
+    });
+
+  try {
+    let resp = await enviar(payload);
+    // Compatibilidad durante despliegue escalonado: un backend viejo con
+    // `extra="forbid"` devuelve 422 si aún no acepta `duracion_segundos`.
+    if (resp.status === 422 && duracion !== undefined) {
+      resp = await enviar(baseBody);
+    }
     if (!resp.ok) return false;
     const data: unknown = await resp.json();
     return isRecord(data) && data.guardado === true;
