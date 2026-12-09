@@ -406,9 +406,18 @@ function esReintentable(resp: Response): boolean {
   return resp.status >= 500;
 }
 
+export interface SubmitSaleResult {
+  success: boolean;
+  offline: boolean;
+  sale: SalePayload;
+  numfven?: string;
+  codclase?: string;
+  error?: string;
+}
+
 export async function submitSale(
   sale: SalePayload,
-): Promise<{ success: boolean; offline: boolean; sale: SalePayload; error?: string }> {
+): Promise<SubmitSaleResult> {
   // Asegurar numeración de recibo si no viene
   const documentNumber =
     sale.documentNumber ||
@@ -430,10 +439,30 @@ export async function submitSale(
       const resp = await postVenta(finalSale);
 
       if (resp.ok) {
+        const cuerpo =
+          typeof resp.json === "function"
+            ? ((await resp.json().catch(() => null)) as {
+                numfven?: number | string;
+                codclase?: string;
+                documentNumber?: string;
+              } | null)
+            : null;
+        if (typeof cuerpo?.documentNumber === "string" && cuerpo.documentNumber.trim()) {
+          finalSale.documentNumber = cuerpo.documentNumber.trim();
+        }
         finalSale.status = "COMPLETED";
         finalSale.offline = false;
         await saveRecentSale(finalSale);
-        return { success: true, offline: false, sale: finalSale };
+        return {
+          success: true,
+          offline: false,
+          sale: finalSale,
+          numfven: cuerpo?.numfven != null ? String(cuerpo.numfven) : undefined,
+          codclase:
+            typeof cuerpo?.codclase === "string" && cuerpo.codclase.trim()
+              ? cuerpo.codclase.trim()
+              : undefined,
+        };
       }
       if (!esReintentable(resp)) {
         // El servidor entendió la venta y la rechazó: encolarla sería mentirle
@@ -560,6 +589,72 @@ export async function listarVentasPOS(fecha: string): Promise<VentaPOS[]> {
     ? (data as { ventas: VentaPOS[] }).ventas
     : [];
   return ventas;
+}
+
+export interface ComprobanteFotoRef {
+  cod_clase: string;
+  num_documento: string;
+  fecha: string;
+}
+
+/** Ruta same-origin para visualizar la foto de un comprobante de transferencia. */
+export function urlComprobanteFoto(
+  codClase: string,
+  numDocumento: string,
+  fecha: string,
+): string {
+  return (
+    `/api/pos/sales/${encodeURIComponent(codClase)}` +
+    `/${encodeURIComponent(numDocumento)}/comprobante-foto?fecha=${encodeURIComponent(fecha)}`
+  );
+}
+
+/** Sube la foto opcional del comprobante después de registrar la venta POS. */
+export async function subirComprobanteFoto(params: {
+  codClase: string;
+  numDocumento: string;
+  fecha: string;
+  blob: Blob;
+  contentType: string;
+  tenant?: string;
+}): Promise<boolean> {
+  const url = urlComprobanteFoto(params.codClase, params.numDocumento, params.fecha);
+  const headers: Record<string, string> = {
+    "Content-Type": params.contentType || "image/jpeg",
+    "X-Request-Id": generateRequestId(),
+  };
+  if (params.tenant) {
+    headers["X-Tenant"] = params.tenant;
+  }
+  try {
+    const resp = await apiFetch(url, {
+      method: "POST",
+      headers,
+      body: params.blob,
+    });
+    return resp.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Lista en una sola llamada las facturas del día con foto de comprobante guardada. */
+export async function listarComprobantesFoto(
+  fecha: string,
+): Promise<ComprobanteFotoRef[]> {
+  try {
+    const resp = await apiFetch(
+      `/api/pos/comprobantes-foto?fecha=${encodeURIComponent(fecha)}`,
+      { method: "GET", headers: { "X-Request-Id": generateRequestId() } },
+    );
+    if (!resp.ok) return [];
+    const data: unknown = await resp.json();
+    return data && typeof data === "object" && Array.isArray((data as { fotos?: unknown }).fotos)
+      ? (data as { fotos: ComprobanteFotoRef[] }).fotos
+      : [];
+  } catch {
+    return [];
+  }
 }
 
 export async function getPendingSales(): Promise<SalePayload[]> {

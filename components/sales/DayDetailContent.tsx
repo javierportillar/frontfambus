@@ -2,7 +2,19 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSalesDayDetail, useSalesDayInvoices, useProductAbcMap, useVentasVerificadas, type DayInvoice, type InvoiceItem, type SalesDailyItem, type FormaPagoItem, type VendedorDayItem, type ProductAbcMap } from "@/lib/api/hooks";
+import {
+  useComprobantesFoto,
+  useSalesDayDetail,
+  useSalesDayInvoices,
+  useProductAbcMap,
+  useVentasVerificadas,
+  type DayInvoice,
+  type InvoiceItem,
+  type SalesDailyItem,
+  type FormaPagoItem,
+  type VendedorDayItem,
+  type ProductAbcMap,
+} from "@/lib/api/hooks";
 import { formatMoneyFull } from "@/lib/format/currency";
 import { Card } from "@/components/ui/Card";
 import { Stat } from "@/components/ui/Stat";
@@ -10,6 +22,10 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { Table } from "@/components/ui/Table";
 import { Collapsible } from "@/components/ui/Collapsible";
 import { BankVerifyModal } from "@/components/sales/BankVerifyModal";
+import {
+  ComprobanteFotoModal,
+  type ComprobanteFotoTarget,
+} from "@/components/sales/ComprobanteFotoModal";
 import {
   guardarVerificacionVenta,
   resultadoDelJob,
@@ -161,8 +177,10 @@ function DayContent({
   isRefreshing,
 }: DayContentProps): JSX.Element {
   const [verificando, setVerificando] = useState<DayInvoice | null>(null);
+  const [fotoModalTarget, setFotoModalTarget] = useState<ComprobanteFotoTarget | null>(null);
   // Una sola consulta por día: el mapa se cruza con las facturas ya cargadas.
   const verificadas = useVentasVerificadas(invoices.data?.date ?? null);
+  const fotosComprobante = useComprobantesFoto(invoices.data?.date ?? null);
   const mapaVerificadas = useMemo(() => {
     const mapa = new Map<string, VentaVerificada>();
     for (const item of verificadas.data ?? []) {
@@ -170,6 +188,13 @@ function DayContent({
     }
     return mapa;
   }, [verificadas.data]);
+  const setFotosComprobante = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of fotosComprobante.data ?? []) {
+      set.add(`${item.cod_clase}-${item.num_documento}`);
+    }
+    return set;
+  }, [fotosComprobante.data]);
 
   const estampar = useCallback(
     (pedido: PedidoVerificacion, job: BankJob) => {
@@ -356,6 +381,7 @@ function DayContent({
                     onClick={() => {
                       onRefresh();
                       void verificadas.mutate();
+                      void fotosComprobante.mutate();
                     }}
                     disabled={isRefreshing}
                     className="rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-text-secondary hover:bg-surface-alt disabled:opacity-50"
@@ -378,6 +404,16 @@ function DayContent({
                   verificada={mapaVerificadas.get(claveFactura(inv)) ?? null}
                   sesionVerificacion={cola.sesiones[claveFactura(inv)]}
                   posicionEnCola={cola.posicion(claveFactura(inv))}
+                  tieneFoto={setFotosComprobante.has(claveFactura(inv))}
+                  onVerFoto={(venta) => {
+                    if (!invoices.data?.date) return;
+                    setFotoModalTarget({
+                      codClase: venta.cod_clase,
+                      numDocumento: venta.num_documento,
+                      fecha: invoices.data.date,
+                      label: `${venta.prefijo ?? ""}-${venta.num_documento}`,
+                    });
+                  }}
                 />
               ))}
             </div>
@@ -430,6 +466,11 @@ function DayContent({
         onCancelar={() => {
           if (verificando) cola.cancelar(claveFactura(verificando));
         }}
+      />
+
+      <ComprobanteFotoModal
+        target={fotoModalTarget}
+        onClose={() => setFotoModalTarget(null)}
       />
 
       {/* Vendedores + Formas de pago + Comparativas */}
@@ -525,7 +566,7 @@ function claveFactura(invoice: DayInvoice): string {
 
 export function InvoiceCard({
   invoice, abcMap, onProductClick, fechaDia, onVerify, verificada,
-  sesionVerificacion, posicionEnCola,
+  sesionVerificacion, posicionEnCola, tieneFoto, onVerFoto,
 }: {
   invoice: DayInvoice;
   abcMap?: ProductAbcMap;
@@ -538,6 +579,8 @@ export function InvoiceCard({
   sesionVerificacion?: EstadoSesion;
   /** 1 = corriendo, 2 = primera en espera…, `null` = fuera de la cola. */
   posicionEnCola?: number | null;
+  tieneFoto?: boolean;
+  onVerFoto?: (invoice: DayInvoice) => void;
 }): JSX.Element {
   const verificar = onVerify !== undefined && puedeVerificarPago(invoice, fechaDia);
   const valorVerificar = valorVerificacionFactura(invoice);
@@ -615,6 +658,20 @@ export function InvoiceCard({
               por {pagoConfirmado.verificado_por}
             </span>
           )}
+        </div>
+      )}
+      {tieneFoto && onVerFoto && (
+        <div className="mb-2 flex items-center justify-between rounded-lg border border-border bg-surface px-2.5 py-1.5 text-[11px]">
+          <span className="text-text-secondary">
+            📷 Foto del comprobante guardada
+          </span>
+          <button
+            type="button"
+            onClick={() => onVerFoto(invoice)}
+            className="rounded-md border border-primary/40 bg-primary/10 px-2.5 py-0.5 font-bold text-primary hover:bg-primary/20"
+          >
+            Ver foto
+          </button>
         </div>
       )}
       {verificar && (

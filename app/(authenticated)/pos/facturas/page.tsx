@@ -2,8 +2,16 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { listarVentasPOS, type VentaPOS } from "@/lib/api/pos";
+import {
+  listarComprobantesFoto,
+  listarVentasPOS,
+  type VentaPOS,
+} from "@/lib/api/pos";
 import { listarVentasVerificadas, type VentaVerificada } from "@/lib/erp/bank";
+import {
+  ComprobanteFotoModal,
+  type ComprobanteFotoTarget,
+} from "@/components/sales/ComprobanteFotoModal";
 import { formatMoneyFull } from "@/lib/format/currency";
 
 function hoyISO(): string {
@@ -25,6 +33,8 @@ export default function PosFacturasPage(): JSX.Element {
   const [fecha, setFecha] = useState(hoyISO());
   const [ventas, setVentas] = useState<VentaPOS[]>([]);
   const [verificadas, setVerificadas] = useState<Map<string, VentaVerificada>>(new Map());
+  const [fotosSet, setFotosSet] = useState<Set<string>>(new Set());
+  const [fotoModalTarget, setFotoModalTarget] = useState<ComprobanteFotoTarget | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null);
@@ -33,15 +43,19 @@ export default function PosFacturasPage(): JSX.Element {
     setCargando(true);
     setError(null);
     try {
-      const [lista, verificadasDia] = await Promise.all([
+      const [lista, verificadasDia, fotosDia] = await Promise.all([
         listarVentasPOS(dia),
         listarVentasVerificadas(dia),
+        listarComprobantesFoto(dia),
       ]);
       setVentas(lista);
       setVerificadas(
         new Map(
           verificadasDia.map((v) => [`${v.cod_clase}-${v.num_documento}`, v] as const),
         ),
+      );
+      setFotosSet(
+        new Set(fotosDia.map((f) => `${f.cod_clase}-${f.num_documento}`)),
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudieron cargar las ventas.");
@@ -141,6 +155,11 @@ export default function PosFacturasPage(): JSX.Element {
                       ✓ Pago verificado
                     </span>
                   )}
+                  {fotosSet.has(`${venta.codclase}-${venta.numfven}`) && (
+                    <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
+                      📷 Foto
+                    </span>
+                  )}
                   <span className="ml-auto text-sm font-bold text-text-primary">
                     {formatMoneyFull(Number(venta.total))}
                   </span>
@@ -173,6 +192,27 @@ export default function PosFacturasPage(): JSX.Element {
                         {formatMoneyFull(Number(pagoVerificado.valor))} · ref.{" "}
                         <span className="font-mono">{pagoVerificado.referencia}</span>
                       </p>
+                    )}
+                    {fotosSet.has(`${venta.codclase}-${venta.numfven}`) && (
+                      <div className="flex items-center justify-between rounded-lg border border-border bg-surface-alt/50 p-2">
+                        <span className="text-text-secondary">
+                          📷 Foto del comprobante guardada
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFotoModalTarget({
+                              codClase: venta.codclase,
+                              numDocumento: venta.numfven,
+                              fecha: venta.fecha || fecha,
+                              label: venta.documento,
+                            })
+                          }
+                          className="rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20"
+                        >
+                          Ver foto
+                        </button>
+                      </div>
                     )}
 
                     <table className="w-full">
@@ -219,6 +259,11 @@ export default function PosFacturasPage(): JSX.Element {
           })}
         </div>
       )}
+
+      <ComprobanteFotoModal
+        target={fotoModalTarget}
+        onClose={() => setFotoModalTarget(null)}
+      />
     </div>
   );
 }

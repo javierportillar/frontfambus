@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { usePOSStore } from "@/lib/pos/store";
 import { useBankVerification } from "@/lib/api/hooks";
-import { submitSale } from "@/lib/api/pos";
+import { submitSale, subirComprobanteFoto } from "@/lib/api/pos";
 import {
   BankNodeError,
   createBankVerification,
@@ -25,6 +25,7 @@ vi.mock("@/lib/erp/bank", async (importOriginal) => {
 vi.mock("@/lib/api/pos", () => ({
   submitSale: vi.fn(),
   saveCashSession: vi.fn(),
+  subirComprobanteFoto: vi.fn(async () => true),
 }));
 
 const FUTURO = new Date(Date.now() + 300_000).toISOString();
@@ -93,14 +94,6 @@ function abrirModal(cliente?: { name: string; nit: string }): void {
   });
 }
 
-function referenciaInput(): HTMLInputElement {
-  const input = document.querySelector("#refInput");
-  if (!(input instanceof HTMLInputElement)) {
-    throw new Error("El campo de referencia no está en el DOM");
-  }
-  return input;
-}
-
 function elegirTransferencia(): void {
   fireEvent.click(screen.getByRole("button", { name: /Transferencia/ }));
 }
@@ -146,11 +139,15 @@ beforeEach(() => {
 
   vi.mocked(createBankVerification).mockReset();
   vi.mocked(listBankCandidates).mockReset();
+  vi.mocked(subirComprobanteFoto).mockReset();
+  vi.mocked(subirComprobanteFoto).mockResolvedValue(true);
   vi.mocked(submitSale).mockReset();
   vi.mocked(submitSale).mockResolvedValue({
     success: true,
     offline: false,
     sale: { id: "sale-1" },
+    numfven: "4801",
+    codclase: "S15",
   } as unknown as ReturnType<typeof submitSale> extends never
     ? never
     : Awaited<ReturnType<typeof submitSale>>);
@@ -190,41 +187,28 @@ describe("PaymentModal · verificación bancaria", () => {
     verificar();
 
     await waitFor(() => {
-      expect(referenciaInput()).toHaveValue("0092055984");
+      expect(screen.getByTestId("bank-verification-confirmation")).toBeInTheDocument();
     });
+    expect(screen.getByText("0092055984")).toBeInTheDocument();
     expect(usePOSStore.getState().customer.name).toBe(
       "CRISTOPHER BENAMIDES P",
     );
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("test_no_sobrescribe_la_referencia_escrita_por_el_operador", async () => {
-    jobsPorId["job-1"] = {
-      job_id: "job-1",
-      estado: "resuelto",
-      expira_en: FUTURO,
-      error: null,
-      resultado: { candidato: CANDIDATO_UNICO },
-    };
-    vi.mocked(createBankVerification).mockResolvedValue({
-      job_id: "job-1",
-      estado: "en_cola",
-      expira_en: FUTURO,
-      error: null,
-    });
-
+  it("test_modulo_transferencia_solo_muestra_verificar_y_foto_opcional", () => {
     abrirModal();
     render(<PaymentModal />);
     elegirTransferencia();
-    fireEvent.change(referenciaInput(), { target: { value: "111111111" } });
-    verificar();
 
-    await waitFor(() => {
-      expect(usePOSStore.getState().customer.name).toBe(
-        "CRISTOPHER BENAMIDES P",
-      );
-    });
-    expect(referenciaInput()).toHaveValue("111111111");
+    expect(
+      screen.getByRole("button", { name: "Verificar transacción" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Tomar \/ subir foto \(opcional\)/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Asistente Comprobante QR/)).toBeNull();
+    expect(document.querySelector("#refInput")).toBeNull();
   });
 
   it("test_el_prellenado_no_publica_el_pago", async () => {
@@ -248,7 +232,7 @@ describe("PaymentModal · verificación bancaria", () => {
     verificar();
 
     await waitFor(() => {
-      expect(referenciaInput()).toHaveValue("0092055984");
+      expect(screen.getByTestId("bank-verification-confirmation")).toBeInTheDocument();
     });
     expect(vi.mocked(submitSale)).not.toHaveBeenCalled();
   });
@@ -278,7 +262,6 @@ describe("PaymentModal · verificación bancaria", () => {
         screen.getByText(/No entró un pago de \$.*476\.000 hoy/),
       ).toBeInTheDocument();
     });
-    expect(referenciaInput()).toHaveValue("");
     expect(usePOSStore.getState().customer.name).toBe("Consumidor Final");
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -312,18 +295,49 @@ describe("PaymentModal · verificación bancaria", () => {
     const elegir = await screen.findByRole("button", {
       name: /OTRO PAGADOR/,
     });
-    // Nadie eligió por el operador: los campos siguen vacíos.
-    expect(referenciaInput()).toHaveValue("");
 
     fireEvent.click(elegir);
 
     await waitFor(() => {
-      expect(referenciaInput()).toHaveValue("0092055999");
+      expect(usePOSStore.getState().customer.name).toBe("OTRO PAGADOR");
     });
-    expect(usePOSStore.getState().customer.name).toBe("OTRO PAGADOR");
+
+    fireEvent.click(screen.getByRole("button", { name: /Cobrar/ }));
+    await waitFor(() => {
+      expect(vi.mocked(submitSale)).toHaveBeenCalledTimes(1);
+    });
+    expect(vi.mocked(submitSale).mock.calls[0]?.[0]?.payments[0]?.reference).toBe("0092055999");
   });
 
-  it("test_la_referencia_corregida_a_mano_prevalece_al_confirmar", async () => {
+  it("test_foto_opcional_se_adjunta_y_se_sube_al_cobrar", async () => {
+    abrirModal();
+    render(<PaymentModal />);
+    elegirTransferencia();
+
+    const input = screen.getByTestId("pos-transfer-photo-input") as HTMLInputElement;
+    const foto = new File([new Uint8Array([0xff, 0xd8, 0xff])], "recibo.jpg", {
+      type: "image/jpeg",
+    });
+    fireEvent.change(input, { target: { files: [foto] } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("pos-transfer-photo-preview")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Cobrar/ }));
+
+    await waitFor(() => {
+      expect(vi.mocked(submitSale)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(subirComprobanteFoto)).toHaveBeenCalledTimes(1);
+    });
+    expect(vi.mocked(subirComprobanteFoto).mock.calls[0]?.[0]).toMatchObject({
+      codClase: "S15",
+      numDocumento: "4801",
+      contentType: "image/jpeg",
+    });
+  });
+
+  it("test_la_referencia_del_candidato_resuelto_se_envia_al_confirmar", async () => {
     jobsPorId["job-1"] = {
       job_id: "job-1",
       estado: "resuelto",
@@ -344,17 +358,17 @@ describe("PaymentModal · verificación bancaria", () => {
     verificar();
 
     await waitFor(() => {
-      expect(referenciaInput()).toHaveValue("0092055984");
+      expect(screen.getByTestId("bank-verification-confirmation")).toBeInTheDocument();
     });
 
-    fireEvent.change(referenciaInput(), { target: { value: "999888777" } });
     fireEvent.click(screen.getByRole("button", { name: /Cobrar/ }));
 
     await waitFor(() => {
       expect(vi.mocked(submitSale)).toHaveBeenCalledTimes(1);
     });
     const payload = vi.mocked(submitSale).mock.calls[0]?.[0];
-    expect(payload?.payments[0]?.reference).toBe("999888777");
+    expect(payload?.payments[0]?.reference).toBe("0092055984");
+    expect(vi.mocked(subirComprobanteFoto)).not.toHaveBeenCalled();
   });
 
   it("test_el_boton_verificar_muestra_el_mensaje_de_otp_del_nodo", async () => {
@@ -392,7 +406,7 @@ describe("PaymentModal · verificación bancaria", () => {
     ).toBeNull();
   });
 
-  it("test_un_503_deja_el_flujo_manual_de_pegado_intacto", async () => {
+  it("test_un_503_no_bloquea_el_cobro_de_la_venta", async () => {
     vi.mocked(createBankVerification).mockRejectedValue(
       new BankNodeError(
         503,
@@ -410,18 +424,13 @@ describe("PaymentModal · verificación bancaria", () => {
       expect(screen.getByText("Verificación no disponible")).toBeInTheDocument();
     });
 
-    // El pegado manual sigue operativo.
-    const qrInput = document.querySelector(
-      'input[placeholder^="Pega aquí"]',
-    ) as HTMLInputElement;
-    fireEvent.change(qrInput, {
-      target: { value: "PAGO QR JUAN PEREZ 0092055984 null $ 476.000" },
-    });
+    const cobrarBtn = screen.getByRole("button", { name: /Cobrar/ });
+    expect(cobrarBtn).toBeEnabled();
+    fireEvent.click(cobrarBtn);
 
     await waitFor(() => {
-      expect(referenciaInput()).toHaveValue("0092055984");
+      expect(vi.mocked(submitSale)).toHaveBeenCalledTimes(1);
     });
-    expect(usePOSStore.getState().customer.name).toBe("JUAN PEREZ");
   });
 
   it("test_verificar_envia_modo_pago_con_el_cliente_y_sin_factura_id", async () => {

@@ -6,6 +6,7 @@ import { useAuthStore } from "@/lib/auth/store";
 import { isValidBusinessDate, isValidSupplierNit } from "@/lib/compras/routes";
 import { isValidCustomerId } from "@/lib/clientes/routes";
 import { sendChatMessage, type ChatReply } from "./chat";
+import { listarComprobantesFoto, type ComprobanteFotoRef } from "./pos";
 import {
   esEstadoFinal,
   getBankVerification,
@@ -2850,6 +2851,26 @@ export function useVentasVerificadas(fecha: string | null) {
       refreshWhenHidden: false,
       refreshWhenOffline: false,
       dedupingInterval: 30_000,
+      shouldRetryOnError: false,
+    },
+  );
+}
+
+export function useComprobantesFoto(fecha: string | null) {
+  const currentTenant = useAuthStore((s) => s.currentTenant);
+  const swrKey: readonly [string, string] | null = fecha
+    ? [currentTenant ?? "_no_tenant", `pos-comprobantes-foto:${fecha}`]
+    : null;
+
+  return useSWR<ComprobanteFotoRef[]>(
+    swrKey,
+    () => listarComprobantesFoto(fecha as string),
+    {
+      revalidateOnFocus: true,
+      revalidateOnReconnect: true,
+      refreshWhenHidden: false,
+      refreshWhenOffline: false,
+      dedupingInterval: 15_000,
       shouldRetryOnError: false,
     },
   );

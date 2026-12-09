@@ -19,16 +19,17 @@ import {
   reviewedMovementsNote,
   etiquetaPasoProgreso,
 } from "@/lib/erp/bankPresentation";
-import { submitSale, saveCashSession } from "@/lib/api/pos";
+import { submitSale, saveCashSession, subirComprobanteFoto } from "@/lib/api/pos";
 import { formatMoneyFull } from "@/lib/format/currency";
 import {
   calculateChange,
   calculateSplitPayments,
 } from "@/lib/pos/calculations";
+import { sanitizeBancolombiaReference } from "@/lib/pos/bancolombia";
 import {
-  sanitizeBancolombiaReference,
-  parseBancolombiaQRText,
-} from "@/lib/pos/bancolombia";
+  prepararFotoComprobante,
+  type ComprobanteFotoPreparada,
+} from "@/lib/pos/imageCompression";
 import { listTerceros } from "@/lib/erp/client";
 import type { Tercero } from "@/lib/erp/types";
 import type { PaymentMethod, PaymentEntry, SalePayload } from "@/lib/pos/types";
@@ -96,15 +97,10 @@ export function PaymentModal({
   const [isSearchingCustomer, setIsSearchingCustomer] = useState(false);
   const [showManualCustomerInput, setShowManualCustomerInput] = useState(false);
 
-  // Asistente QR Bancolombia / Transferencia
-  const [qrRawText, setQrRawText] = useState("");
-  const [qrFeedback, setQrFeedback] = useState<{
-    name?: string;
-    ref?: string;
-    matched: boolean;
-    amountMismatch?: boolean;
-    detectedAmount?: number;
-  } | null>(null);
+  // Foto opcional del comprobante de transferencia
+  const [receiptPhoto, setReceiptPhoto] = useState<ComprobanteFotoPreparada | null>(null);
+  const [isPreparingPhoto, setIsPreparingPhoto] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   // Verificación bancaria contra el nodo local (el scrape vive fuera del request)
   const [bankJobId, setBankJobId] = useState<string | null>(null);
@@ -118,10 +114,20 @@ export function PaymentModal({
   const [bankElapsedSeconds, setBankElapsedSeconds] = useState(0);
   const [bankDurationSeconds, setBankDurationSeconds] = useState<number | null>(null);
   const bankTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // El operador siempre manda: lo que escribió a mano no se pisa con lo del banco.
-  const referenceDirtyRef = useRef(false);
   const customerDirtyRef = useRef(false);
   const appliedCandidateRef = useRef<string | null>(null);
+
+  function clearReceiptPhoto(): void {
+    setReceiptPhoto((prev) => {
+      if (prev?.previewUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(prev.previewUrl);
+      }
+      return null;
+    });
+    if (photoInputRef.current) {
+      photoInputRef.current.value = "";
+    }
+  }
 
   // Sincronizar efectivo recibido cuando se abre el modal.
   // OJO: no depende del cliente. Si dependiera, prellenar el pagador desde la
@@ -140,8 +146,8 @@ export function PaymentModal({
       setCustomerSearchResults([]);
       setCustomerNit(clienteActual.nit);
       setCustomerName(clienteActual.name);
-      setQrRawText("");
-      setQrFeedback(null);
+      clearReceiptPhoto();
+      setIsPreparingPhoto(false);
       setBankJobId(null);
       setBankCandidateList(null);
       setBankStartError(null);
@@ -152,7 +158,6 @@ export function PaymentModal({
       setBankVerifyStartedAt(null);
       setBankElapsedSeconds(0);
       setBankDurationSeconds(null);
-      referenceDirtyRef.current = false;
       customerDirtyRef.current = false;
       appliedCandidateRef.current = null;
       setSplitPayments([]);
@@ -173,9 +178,7 @@ export function PaymentModal({
     (candidato: BankCandidato) => {
       if (candidato.referencia) {
         const refSanitizada = sanitizeBancolombiaReference(candidato.referencia);
-        if (!referenceDirtyRef.current) {
-          setReference(refSanitizada);
-        }
+        setReference(refSanitizada);
         setNewSplitReference(refSanitizada);
         setSplitPayments((prev) =>
           prev.map((p) =>
@@ -520,49 +523,89 @@ export function PaymentModal({
     setShowManualCustomerInput(false);
   }
 
-  function handleProcessQRText(textToProcess: string): void {
-    const parsed = parseBancolombiaQRText(textToProcess);
-    if (!parsed.rawMatched) {
-      setQrFeedback({ matched: false });
-      return;
-    }
-
-    if (parsed.reference) {
-      setReference(parsed.reference);
-    }
-
-    if (parsed.customerName) {
-      setCustomer({
-        ...customer,
-        name: parsed.customerName,
+  async function handleSelectPhotoFile(
+    event: React.ChangeEvent<HTMLInputElement>,
+  ): Promise<void> {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setIsPreparingPhoto(true);
+    try {
+      const preparada = await prepararFotoComprobante(file);
+      setReceiptPhoto((prev) => {
+        if (prev?.previewUrl && typeof URL !== "undefined" && typeof URL.revokeObjectURL === "function") {
+          URL.revokeObjectURL(prev.previewUrl);
+        }
+        return preparada;
       });
-      setCustomerName(parsed.customerName);
+    } finally {
+      setIsPreparingPhoto(false);
     }
-
-    const amountDiffers =
-      parsed.amount !== undefined && Math.abs(parsed.amount - totals.total) > 1;
-
-    setQrFeedback({
-      name: parsed.customerName,
-      ref: parsed.reference,
-      matched: true,
-      amountMismatch: amountDiffers,
-      detectedAmount: parsed.amount,
-    });
   }
 
-  async function handlePasteFromClipboard(): Promise<void> {
-    try {
-      if (typeof navigator !== "undefined" && navigator.clipboard) {
-        const clipText = await navigator.clipboard.readText();
-        if (clipText) {
-          setQrRawText(clipText);
-          handleProcessQRText(clipText);
-        }
-      }
-    } catch {
-      // Si el navegador bloquea permisos de portapapeles, el usuario puede pegar manualmente
-    }
+  function renderOptionalPhotoControl(): JSX.Element {
+    return (
+      <>
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          data-testid="pos-transfer-photo-input"
+          onChange={(e) => void handleSelectPhotoFile(e)}
+          className="hidden"
+        />
+        <button
+          type="button"
+          onClick={() => photoInputRef.current?.click()}
+          disabled={isPreparingPhoto || isSubmitting}
+          className="rounded-xl border border-border bg-surface-alt px-3 py-1.5 text-xs font-bold text-text-secondary transition-colors hover:border-primary hover:text-primary disabled:opacity-60"
+        >
+          {isPreparingPhoto
+            ? "Preparando foto…"
+            : receiptPhoto
+              ? "📷 Cambiar foto"
+              : "📷 Tomar / subir foto (opcional)"}
+        </button>
+      </>
+    );
+  }
+
+  function renderOptionalPhotoPreview(): JSX.Element | null {
+    if (!receiptPhoto) return null;
+    return (
+      <div
+        data-testid="pos-transfer-photo-preview"
+        className="flex items-center gap-3 rounded-xl border border-border bg-surface-alt/60 p-2"
+      >
+        {receiptPhoto.previewUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={receiptPhoto.previewUrl}
+            alt="Comprobante adjunto"
+            className="h-12 w-12 rounded-lg object-cover border border-border shrink-0"
+          />
+        ) : (
+          <span className="flex h-12 w-12 items-center justify-center rounded-lg border border-border bg-surface text-lg shrink-0">
+            📷
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-bold text-text-primary">
+            Foto adjunta (opcional)
+          </p>
+          <p className="text-[11px] text-text-muted">
+            Se guardará al cobrar la venta.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={clearReceiptPhoto}
+          className="rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-bold text-text-secondary hover:text-rose-600 transition-colors shrink-0"
+        >
+          Quitar
+        </button>
+      </div>
+    );
   }
 
   async function handleConfirmSale(): Promise<void> {
@@ -631,6 +674,25 @@ export function PaymentModal({
     try {
       const result = await submitSale(salePayload);
       if (result.success) {
+        if (
+          !result.offline &&
+          receiptPhoto &&
+          result.codclase &&
+          result.numfven
+        ) {
+          const fechaColombia = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Bogota",
+          }).format(new Date());
+          await subirComprobanteFoto({
+            codClase: result.codclase,
+            numDocumento: result.numfven,
+            fecha: fechaColombia,
+            blob: receiptPhoto.blob,
+            contentType: receiptPhoto.contentType,
+            tenant,
+          }).catch(() => false);
+        }
+
         // Actualizar resumen en sesión de caja y persistir a almacenamiento local
         const totalCash = paymentsPayload
           .filter((p) => p.method === "EFECTIVO")
@@ -1205,15 +1267,20 @@ export function PaymentModal({
                       )
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleVerificarTransferencia()}
-                    disabled={isVerifyingBank}
-                    className="rounded-xl border border-primary bg-primary px-3 py-1.5 text-xs font-black text-primary-fg hover:bg-primary-dark transition-colors disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {isVerifyingBank ? "Consultando el banco…" : "Verificar en Bancolombia"}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleVerificarTransferencia()}
+                      disabled={isVerifyingBank}
+                      className="rounded-xl border border-primary bg-primary px-3 py-1.5 text-xs font-black text-primary-fg hover:bg-primary-dark transition-colors disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {isVerifyingBank ? "Consultando el banco…" : "Verificar en Bancolombia"}
+                    </button>
+                    {renderOptionalPhotoControl()}
+                  </div>
                 </div>
+
+                {renderOptionalPhotoPreview()}
 
                 {isVerifyingBank && (
                   <div
@@ -1586,42 +1653,9 @@ export function PaymentModal({
               </div>
             )}
 
-            {/* Campos específicos para Transferencia con Asistente QR Bancolombia */}
+            {/* Verificación bancaria y foto opcional para Transferencia */}
             {selectedMethod === "TRANSFERENCIA" && (
               <div className="rounded-2xl border border-border bg-surface p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="refInput"
-                    className="text-xs font-bold uppercase tracking-wide text-text-secondary"
-                  >
-                    Referencia / Comprobante Bancolombia / Nequi
-                  </label>
-                  {customer.nit !== "222222222" && (
-                    <button
-                      type="button"
-                      onClick={handleSelectConsumidorFinal}
-                      className="text-xs font-bold text-primary hover:underline"
-                    >
-                      Asignar Consumidor Final
-                    </button>
-                  )}
-                </div>
-
-                <input
-                  id="refInput"
-                  type="text"
-                  value={reference}
-                  onChange={(e) => {
-                    // Lo que escribe el operador gana: el prellenado no lo pisa.
-                    referenceDirtyRef.current = true;
-                    setReference(sanitizeBancolombiaReference(e.target.value));
-                  }}
-                  onBlur={(e) => setReference(sanitizeBancolombiaReference(e.target.value))}
-                  placeholder="Ej. 0092055984 (el sufijo 'null' se remueve automáticamente)"
-                  className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm font-semibold focus:border-primary focus:outline-none font-mono"
-                />
-
-                {/* Verificación contra el nodo local del banco */}
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1631,12 +1665,15 @@ export function PaymentModal({
                   >
                     {isVerifyingBank ? "Consultando el banco…" : "Verificar transacción"}
                   </button>
+                  {renderOptionalPhotoControl()}
                   {isVerifyingBank && bankConsultedOn && (
                     <span role="status" className="text-xs font-medium text-text-muted">
                       Hoy, {formatSpanishDayMonth(bankConsultedOn)}
                     </span>
                   )}
                 </div>
+
+                {renderOptionalPhotoPreview()}
 
                 {/* Progreso granular del banco en tiempo real */}
                 {isVerifyingBank && (
@@ -1891,94 +1928,6 @@ export function PaymentModal({
                     )}
                   </div>
                 )}
-
-                {/* Asistente inteligente QR Bancolombia */}
-                <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-                      <span>⚡</span>
-                      <span>Asistente Comprobante QR Bancolombia</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handlePasteFromClipboard}
-                      className="rounded-lg bg-surface border border-primary/30 px-2 py-0.5 text-[11px] font-bold text-primary hover:bg-primary/10 transition-colors"
-                    >
-                      📋 Pegar del Portapapeles
-                    </button>
-                  </div>
-
-                  <p className="text-[11px] text-text-secondary leading-snug">
-                    Pega la línea copiada de movimientos Bancolombia (ej:{" "}
-                    <code className="font-mono bg-surface px-1 py-0.5 rounded text-[10px]">
-                      PAGO QR JUAN PEREZ 0092055984 null $ 45.000
-                    </code>
-                    ). Extrae el nombre del pagador y la referencia sin el{" "}
-                    <code className="text-rose-600 font-mono">null</code>.
-                  </p>
-
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={qrRawText}
-                      onChange={(e) => {
-                        setQrRawText(e.target.value);
-                        if (e.target.value.trim()) {
-                          handleProcessQRText(e.target.value);
-                        }
-                      }}
-                      placeholder="Pega aquí el movimiento o descripción del QR..."
-                      className="flex-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium focus:border-primary focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleProcessQRText(qrRawText)}
-                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-black text-primary-fg shrink-0 hover:bg-primary-dark transition-colors"
-                    >
-                      Procesar
-                    </button>
-                  </div>
-
-                  {/* Feedback del procesamiento */}
-                  {qrFeedback && (
-                    <div
-                      className={`rounded-lg p-2.5 text-xs font-medium space-y-1 ${
-                        qrFeedback.matched
-                          ? "bg-emerald-500/10 border border-emerald-500/30 text-emerald-900"
-                          : "bg-amber-500/10 border border-amber-500/30 text-amber-900"
-                      }`}
-                    >
-                      {qrFeedback.matched ? (
-                        <>
-                          {qrFeedback.name && (
-                            <p className="font-bold flex items-center gap-1">
-                              <span>✓</span>
-                              <span>Cliente asignado:</span>
-                              <span className="font-black text-emerald-950 underline">
-                                {qrFeedback.name}
-                              </span>
-                            </p>
-                          )}
-                          {qrFeedback.ref && (
-                            <p className="font-mono text-[11px]">
-                              ✓ Referencia asignada:{" "}
-                              <strong className="font-bold">{qrFeedback.ref}</strong> (sufijo &apos;null&apos; eliminado)
-                            </p>
-                          )}
-                          {qrFeedback.amountMismatch && qrFeedback.detectedAmount && (
-                            <p className="text-amber-800 font-bold text-[11px] pt-0.5">
-                              ⚠️ Aviso: El monto en el comprobante ({formatMoneyFull(qrFeedback.detectedAmount)}) no coincide exactamente con el total ({formatMoneyFull(totals.total)}).
-                            </p>
-                          )}
-                        </>
-                      ) : (
-                        <p className="text-amber-800 text-[11px]">
-                          No se detectó un patrón de Pago QR o referencia en el texto ingresado.
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
               </div>
             )}
 
