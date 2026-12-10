@@ -64,9 +64,15 @@ function hourLabel(hour: number): string {
 
 export interface DayDetailContentProps {
   date: string;
+  onRefreshOverview?: () => Promise<unknown> | unknown;
+  isOverviewRefreshing?: boolean;
 }
 
-export function DayDetailContent({ date }: DayDetailContentProps): JSX.Element {
+export function DayDetailContent({
+  date,
+  onRefreshOverview,
+  isOverviewRefreshing = false,
+}: DayDetailContentProps): JSX.Element {
   const router = useRouter();
   const detail = useSalesDayDetail(date || null);
   const invoices = useSalesDayInvoices(date || null);
@@ -127,9 +133,15 @@ export function DayDetailContent({ date }: DayDetailContentProps): JSX.Element {
       abcMap={abcMap.data}
       onProductClick={(sku) => router.push(`/dashboards/productos/${encodeURIComponent(sku)}`)}
       onRefresh={() => {
-        void Promise.all([detail.mutate(), invoices.mutate()]);
+        void Promise.all([
+          detail.mutate(),
+          invoices.mutate(),
+          onRefreshOverview?.(),
+        ]);
       }}
-      isRefreshing={detail.isValidating || invoices.isValidating}
+      isRefreshing={
+        detail.isValidating || invoices.isValidating || isOverviewRefreshing
+      }
     />
   );
 }

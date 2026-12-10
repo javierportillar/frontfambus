@@ -14,7 +14,8 @@
  * Errores del nodo (**503**): el body es `{"detail": {error_codigo, message}}`
  * con `error_codigo` ∈ `scraper_no_habilitado` | `tenant_no_servido`. No son
  * fallos genéricos: significan "este nodo no puede verificar" y la UI conserva
- * el pegado manual del POS. Se traducen a `BankNodeError`.
+ * el pegado manual del POS. Se traducen a `BankNodeError` para mostrar el
+ * motivo que devolvió el nodo.
  *
  * El importe **siempre viaja como texto con dos decimales** (`"458200.00"`):
  * nunca como `float` (el backend lo parsesa como `DECIMAL(18,2)`).
@@ -280,8 +281,8 @@ export type BankJob =
  * Error del nodo local (503).
  *
  * No es un fallo genérico: dice que **este** nodo no puede verificar (el
- * scraper no está habilitado o el nodo sirve a otro tenant). La UI lo muestra
- * como "verificación no disponible" y conserva el pegado manual.
+ * scraper no está habilitado o el nodo sirve a otro tenant). La UI muestra el
+ * motivo que devolvió el nodo y conserva el pegado manual.
  */
 export class BankNodeError extends Error {
   readonly status: number;
@@ -312,6 +313,7 @@ const MENSAJES_ERROR_VERIFICACION: Record<string, string> = {
   intervalo_minimo: "Bancolombia requiere un breve intervalo de seguridad entre consultas. Espera un momento y pulsa Reintentar.",
   sesion_cerrada_por_otro_dispositivo: "La cuenta de Bancolombia se abrió desde otro dispositivo o navegador. Cierra esa sesión y pulsa Reintentar.",
   portal_no_disponible: "El portal de Bancolombia no respondió a tiempo. Puedes volver a intentar ahora.",
+  error_interno_scraper: "El nodo tuvo un problema al procesar la consulta. Vuelve a intentar; si se repite, abre el diagnóstico para ver el paso que falló.",
   credencial_invalida: "Las credenciales del banco no son válidas en este nodo.",
   sesion_expirada: "La sesión del banco expiró. El nodo iniciará una nueva al reintentar.",
   nodo_no_disponible: "La PC del negocio no responde en este momento. Espera unos segundos y pulsa Reintentar.",

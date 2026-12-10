@@ -16,6 +16,8 @@ export interface BankDiagnosticoPanelProps {
     duracionSegundos?: number;
     diagnostico?: BankDiagnosticoCorrida;
   } | null;
+  /** Error al crear el job: el scraper no devolvió un ID para esta solicitud. */
+  falloInicio?: string | null;
   /** Etiqueta del botón que despliega el panel. */
   label?: string;
 }
@@ -117,6 +119,7 @@ function CorridaCard({ corrida }: { corrida: BankDiagnosticoCorrida }): JSX.Elem
 export function BankDiagnosticoPanel({
   diagnostico,
   falloPrevio,
+  falloInicio,
   label = "🔍 Ver diagnóstico técnico del PC",
 }: BankDiagnosticoPanelProps): JSX.Element {
   const [abierto, setAbierto] = useState(false);
@@ -181,6 +184,19 @@ export function BankDiagnosticoPanel({
 
           {diagnostico ? (
             <CorridaCard corrida={diagnostico} />
+          ) : falloInicio ? (
+            <div className="space-y-1 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2 text-[11px] text-amber-950">
+              <p className="font-semibold">No se recibió un ID de verificación.</p>
+              <p>
+                El intento falló al iniciar y no tiene traza individual. El motivo
+                devuelto fue: {falloInicio}
+              </p>
+              <p>
+                Si el historial muestra 0 corridas, la PC no registró una
+                ejecución reciente del scraper. El rechazo o la pérdida de
+                conexión pudo ocurrir antes de que empezara.
+              </p>
+            </div>
           ) : (
             <p className="text-[11px] text-text-muted">
               Este intento no incluyó traza individual (revisa el historial reciente del PC abajo).

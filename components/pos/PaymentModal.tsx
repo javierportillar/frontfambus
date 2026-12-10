@@ -383,10 +383,17 @@ export function PaymentModal({
       });
       if (!job.job_id) throw new Error("La verificación no devolvió un job");
       setBankJobId(job.job_id);
-    } catch {
-      // Cualquier fallo del nodo se trata igual: no hay verificación, el
-      // pegado manual sigue disponible y el cobro no se bloquea.
-      setBankStartError("Verificación no disponible");
+    } catch (error) {
+      // No ocultar el estado HTTP ni el mensaje del nodo: sin el ID del job
+      // no hay una corrida que el panel del scraper pueda mostrar.
+      const mensajeTraducido = mensajeDeErrorDeVerificacion(error);
+      const mensaje =
+        error instanceof Error && error.message.trim()
+          ? error.name === "TypeError"
+            ? "No se pudo conectar con el servicio de verificación. Revisa la conexión de la PC del negocio e inténtalo de nuevo."
+            : error.message.trim()
+          : mensajeTraducido ?? "No se pudo iniciar la verificación.";
+      setBankStartError(mensaje);
       setIsVerifyingBank(false);
     }
   }
@@ -1349,8 +1356,13 @@ export function PaymentModal({
                       Reintentar
                     </button>
                     <BankDiagnosticoPanel
-                      diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
+                      diagnostico={
+                        bankStartError
+                          ? null
+                          : bankResult?.diagnostico ?? lastBankDiagnostico
+                      }
                       falloPrevio={lastBankFalloPrevio}
+                      falloInicio={bankStartError}
                     />
                   </div>
                 )}
@@ -1485,8 +1497,13 @@ export function PaymentModal({
                       Reintentar
                     </button>
                     <BankDiagnosticoPanel
-                      diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
+                      diagnostico={
+                        bankStartError
+                          ? null
+                          : bankResult?.diagnostico ?? lastBankDiagnostico
+                      }
                       falloPrevio={lastBankFalloPrevio}
+                      falloInicio={bankStartError}
                     />
                   </div>
                 )}

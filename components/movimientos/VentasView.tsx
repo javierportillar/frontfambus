@@ -722,7 +722,11 @@ export function VentasView(): JSX.Element {
             </div>
           </Card>
 
-          <DayDetailContent date={selectedDate} />
+          <DayDetailContent
+            date={selectedDate}
+            onRefreshOverview={() => Promise.all([daily.mutate(), sales.mutate()])}
+            isOverviewRefreshing={daily.isValidating || sales.isValidating}
+          />
 
           <MargenMensualTable
             highlightMonth={selectedDate ? selectedDate.slice(0, 7) : undefined}
