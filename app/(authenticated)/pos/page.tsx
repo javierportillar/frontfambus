@@ -28,7 +28,8 @@ import type { POSProduct, PaymentEntry, SalePayload } from "@/lib/pos/types";
 export default function POSPage(): JSX.Element {
   const currentTenant = useAuthStore((s) => s.currentTenant) ?? "motoshop";
   const user = useAuthStore((s) => s.user);
-  const cashierName = user ?? "Cajero Principal";
+  const displayName = useAuthStore((s) => s.displayName);
+  const cashierName = displayName?.trim() || user || "Cajero Principal";
 
   const setTenant = usePOSStore((s) => s.setTenant);
 

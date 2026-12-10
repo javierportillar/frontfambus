@@ -2473,6 +2473,7 @@ export function useAnalisisProveedores(fechaInicio: string, fechaFin: string) {
 
 export interface MeResponse {
   username: string;
+  display_name?: string;
   email: string;
   role: string;
   tenants_allowed: string[];
@@ -2502,6 +2503,7 @@ export type UserRole = "admin" | "gerente" | "vendedor";
 
 export interface AdminUser {
   username: string;
+  display_name?: string;
   email: string;
   role: UserRole;
   tenants_allowed: string[];
@@ -2531,6 +2533,7 @@ export interface ModulesResponse {
 
 export interface UserCreatePayload {
   username: string;
+  display_name?: string;
   password: string;
   email?: string;
   role: UserRole;
@@ -2539,6 +2542,7 @@ export interface UserCreatePayload {
 }
 
 export interface UserUpdatePayload {
+  display_name?: string;
   password?: string;
   email?: string;
   role?: UserRole;

@@ -86,6 +86,7 @@ function LoginForm(): JSX.Element {
       const me = await fetchMe();
       setAvailableTenants(me.tenants_allowed);
       setAllowedModules(me.allowed_modules);
+      useAuthStore.getState().setDisplayName(me.display_name || me.username);
 
       const [onlyTenant] = me.tenants_allowed;
       if (me.tenants_allowed.length === 1 && onlyTenant) {

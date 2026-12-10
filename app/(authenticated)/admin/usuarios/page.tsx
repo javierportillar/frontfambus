@@ -30,6 +30,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
 
 type FormState = {
   username: string;
+  display_name: string;
   password: string;
   email: string;
   role: UserRole;
@@ -40,6 +41,7 @@ type FormState = {
 
 const EMPTY_FORM: FormState = {
   username: "",
+  display_name: "",
   password: "",
   email: "",
   role: "vendedor",
@@ -51,6 +53,8 @@ const EMPTY_FORM: FormState = {
 export default function UsuariosAdminPage(): JSX.Element {
   const router = useRouter();
   const role = useAuthStore((s) => s.role);
+  const currentUser = useAuthStore((s) => s.user);
+  const setDisplayName = useAuthStore((s) => s.setDisplayName);
   const hasHydrated = useAuthStore((s) => s.hasHydrated);
   const availableTenants = useAuthStore((s) => s.availableTenants);
   const currentTenant = useAuthStore((s) => s.currentTenant);
@@ -114,6 +118,7 @@ export default function UsuariosAdminPage(): JSX.Element {
     setEditing(u.username);
     setForm({
       username: u.username,
+      display_name: u.display_name ?? "",
       password: "",
       email: u.email,
       role: u.role,
@@ -150,7 +155,8 @@ export default function UsuariosAdminPage(): JSX.Element {
     setSubmitting(true);
     try {
       if (editing) {
-        await updateUser(editing, {
+        const updated = await updateUser(editing, {
+          display_name: form.display_name.trim(),
           email: form.email,
           role: form.role,
           tenants_allowed: form.tenants_allowed,
@@ -158,9 +164,13 @@ export default function UsuariosAdminPage(): JSX.Element {
           active: form.active,
           ...(form.password.trim() ? { password: form.password.trim() } : {}),
         });
+        if (updated.username === currentUser) {
+          setDisplayName(updated.display_name || updated.username);
+        }
       } else {
         await createUser({
           username: form.username.trim(),
+          display_name: form.display_name.trim(),
           password: form.password,
           email: form.email,
           role: form.role,
@@ -251,6 +261,18 @@ export default function UsuariosAdminPage(): JSX.Element {
                   placeholder="ej. gerencia1"
                   maxLength={64}
                 />
+              </Field>
+              <Field label="Nombre que aparece como cajero">
+                <input
+                  value={form.display_name}
+                  onChange={(e) => setForm({ ...form, display_name: e.target.value })}
+                  className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary"
+                  placeholder="ej. Javier Andrés Portilla"
+                  maxLength={160}
+                />
+                <p className="mt-1 text-xs font-normal text-text-muted">
+                  Se usa en la tirilla y no cambia el usuario de inicio de sesión.
+                </p>
               </Field>
               <Field label={editing ? "Nueva contraseña (opcional)" : "Contraseña"} required={!editing}>
                 <input
@@ -418,6 +440,9 @@ export default function UsuariosAdminPage(): JSX.Element {
                             Heredado · solo lectura
                           </span>
                         )}
+                      </div>
+                      <div className="text-xs text-text-muted">
+                        Cajero: {u.display_name || "usa el usuario de login"}
                       </div>
                       <div className="text-xs text-text-muted">{u.email || "sin email"}</div>
                     </td>

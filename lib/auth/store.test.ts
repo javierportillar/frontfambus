@@ -5,6 +5,7 @@ describe("auth persistence", () => {
   it("persists allowed modules but requires /auth/me before considering permissions ready", () => {
     const persisted = authPersistedState({
       user: "javier",
+      displayName: "Javier Portilla",
       role: "gerente",
       isAuthenticated: true,
       currentTenant: "motoshop",

@@ -6,16 +6,19 @@ import { setTenantCookie, clearTenantCookie } from "../tenant/store";
 
 interface AuthState {
   user: string | null;
+  displayName: string | null;
   role: string | null;
   isAuthenticated: boolean;
   hasHydrated: boolean;
   /** True only after the current tenant's /auth/me response was applied. */
   permissionsReady: boolean;
   setUser: (user: string, role: string) => void;
+  setDisplayName: (name: string | null) => void;
   logout: () => void;
   setHasHydrated: (v: boolean) => void;
   hydrateSession: (session: {
     username: string;
+    displayName?: string | null;
     role: string;
     tenantsAllowed: string[];
     currentTenant: string;
@@ -44,6 +47,7 @@ interface AuthState {
 type PersistableAuthState = Pick<
   AuthState,
   | "user"
+  | "displayName"
   | "role"
   | "isAuthenticated"
   | "currentTenant"
@@ -56,6 +60,7 @@ type PersistableAuthState = Pick<
 export function authPersistedState(state: PersistableAuthState): PersistableAuthState {
   return {
     user: state.user,
+    displayName: state.displayName,
     role: state.role,
     isAuthenticated: state.isAuthenticated,
     currentTenant: state.currentTenant,
@@ -73,17 +78,20 @@ export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
+      displayName: null,
       role: null,
       isAuthenticated: false,
       hasHydrated: false,
       permissionsReady: false,
-      setUser: (u, r) => set({ user: u, role: r, isAuthenticated: true }),
+      setUser: (u, r) => set({ user: u, displayName: null, role: r, isAuthenticated: true }),
+      setDisplayName: (name) => set({ displayName: name?.trim() || null }),
       returnUrl: null,
       setReturnUrl: (url) => set({ returnUrl: url }),
       logout: () => {
         clearTenantCookie();
         set({
           user: null,
+          displayName: null,
           role: null,
           isAuthenticated: false,
           permissionsReady: false,
@@ -96,6 +104,7 @@ export const useAuthStore = create<AuthState>()(
       setHasHydrated: (v) => set({ hasHydrated: v }),
       hydrateSession: (session) => set({
         user: session.username,
+        displayName: session.displayName?.trim() || null,
         role: session.role,
         isAuthenticated: true,
         availableTenants: session.tenantsAllowed,

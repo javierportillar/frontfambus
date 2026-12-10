@@ -15,11 +15,6 @@ interface ReceiptPrintProps {
   tenant: string;
   /**
    * Nombre del cajero (usuario actual). Cae a sale.cashier si no se pasa.
-   *
-   * LIMITACIÓN DOCUMENTADA: el modelo de usuario (`/auth/me` = username,
-   * email, role) y la sesión de caja solo tienen el username del login; no
-   * existe un campo de nombre de display (nombre_completo / full_name). Por
-   * eso se mantiene el username hasta que backend/perfil expongan ese campo.
    */
   cashier?: string;
   /**
