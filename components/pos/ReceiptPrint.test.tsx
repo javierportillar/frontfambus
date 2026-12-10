@@ -189,8 +189,8 @@ describe("ReceiptPrint SgHermes parity", () => {
   it("prints the exact footer literal with NIT and email", () => {
     render(<ReceiptPrint sale={baseSale} tenant={baseSale.tenant} />);
 
-    expect(screen.getByText(/NIT 98388166-6/)).toBeDefined();
-    expect(screen.getByText(/gestionhermes@hotmail\.com/)).toBeDefined();
+    expect(screen.getByText(/NIT 1151970853-6/)).toBeDefined();
+    expect(screen.getByText(/javierandres\.008@hotmail\.com/)).toBeDefined();
   });
 
   it("shows Cambio only when change was given", () => {

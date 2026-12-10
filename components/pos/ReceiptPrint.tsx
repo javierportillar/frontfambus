@@ -57,6 +57,13 @@ const _receiptTime = new Intl.DateTimeFormat("es-CO", {
   timeZone: RECEIPT_TIME_ZONE,
 });
 
+const _receiptPrintTime = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  hourCycle: "h12",
+  timeZone: RECEIPT_TIME_ZONE,
+});
+
 function money(value: number | null | undefined): string {
   if (value === null || value === undefined) return "0";
   const numeric = Number(value);
@@ -83,6 +90,12 @@ function formatTime(iso: string): string {
   return _receiptTime.format(date);
 }
 
+function formatPrintTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return _receiptPrintTime.format(date);
+}
+
 /**
  * Normaliza un número de documento con las 4 cifras configuradas en SgHermes.
  * Se usa como respaldo cuando el backend entrega `documentNumber` pero no el
@@ -99,7 +112,7 @@ function numeroDesdeDocumento(documento: string | null | undefined): string {
 const SEPARATOR_STYLE = { borderTop: "1px dashed #000", margin: "3px 0" } as const;
 
 const FOOTER_LITERAL =
-  "Impreso por: Software SgHermes Ver 2025 - NIT 98388166-6\u00A0\u00A0gestionhermes@hotmail.com";
+  "Impreso por Software JavierPortillaR - NIT 1151970853-6 javierandres.008@hotmail.com";
 
 export function ReceiptPrint({
   sale,
@@ -159,7 +172,7 @@ export function ReceiptPrint({
   const expedDate = formatDate(expedIso);
   const expedTime = formatTime(expedIso);
   const prinDate = formatDate(printedAt.toISOString());
-  const prinTime = formatTime(printedAt.toISOString());
+  const prinTime = formatPrintTime(printedAt.toISOString());
 
   // El Total grande sale de los totales autoritativos del servidor.
   const serverTotal = sale.serverTotals?.totfven;
