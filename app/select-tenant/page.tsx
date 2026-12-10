@@ -25,12 +25,18 @@ function TenantCard({
       className="group relative flex w-full flex-col items-center gap-4 rounded-[2rem] border-2 border-border bg-surface p-8 text-center shadow-lg transition-all hover:-translate-y-1 hover:shadow-xl disabled:opacity-60 disabled:hover:translate-y-0"
       style={{ borderColor: loading ? undefined : tenant.color }}
     >
-      {/* Logo / inicial */}
+      {/* Logo del negocio */}
       <div
-        className="flex h-20 w-20 items-center justify-center rounded-2xl text-3xl font-black text-white shadow-md transition-transform group-hover:scale-105"
-        style={{ backgroundColor: tenant.color }}
+        className={`flex h-20 w-32 items-center justify-center rounded-2xl p-2.5 shadow-md transition-transform group-hover:scale-105 ${
+          tenant.slug === "motoshop" ? "bg-[#141414]" : "bg-white border border-border/60"
+        }`}
       >
-        {tenant.name.charAt(0)}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={tenant.logo}
+          alt={tenant.name}
+          className="max-h-full max-w-full object-contain"
+        />
       </div>
 
       {/* Nombre + descripción */}

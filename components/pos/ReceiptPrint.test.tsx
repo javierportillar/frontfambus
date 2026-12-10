@@ -51,16 +51,20 @@ describe("ReceiptPrint SgHermes parity", () => {
     status: "COMPLETED",
   };
 
-  it("renders the real per-tenant identity header (motoshop)", () => {
+  it("renders the real per-tenant identity header and logo (motoshop)", () => {
     render(<ReceiptPrint sale={baseSale} tenant={baseSale.tenant} />);
 
+    const logo = screen.getByRole("img", { name: "MotoShop" });
+    expect(logo.getAttribute("src")).toBe("/tenants/motoshop/logo.png");
     expect(screen.getByText("LIZETH STEPHANIA PORTILLA ROSERO")).toBeDefined();
     expect(screen.getByText("Nit: 1085320887-9")).toBeDefined();
   });
 
-  it("renders the real per-tenant identity header for masvital", () => {
+  it("renders the real per-tenant identity header and logo for masvital", () => {
     render(<ReceiptPrint sale={{ ...baseSale, tenant: "masvital" }} tenant="masvital" />);
 
+    const logo = screen.getByRole("img", { name: "MasVital" });
+    expect(logo.getAttribute("src")).toBe("/tenants/masvital/logo.png");
     expect(screen.getByText("MAS VITAL MARKET")).toBeDefined();
     expect(screen.getByText("Nit: 1151970853-6")).toBeDefined();
     // Nunca se filtra la identidad del otro tenant.
@@ -84,7 +88,7 @@ describe("ReceiptPrint SgHermes parity", () => {
     expect(screen.getByText(/PROVISIONAL/)).toBeDefined();
   });
 
-  it("preview mode shows the PREVISUALIZACIÓN banner, hides the official number and the print button", () => {
+  it("preview mode renders identically without PREVISUALIZACIÓN watermark/banner while staying non-printable", () => {
     render(
       <ReceiptPrint
         sale={{ ...baseSale, prefven: "FVP", numfven: "501", provisional: false }}
@@ -93,9 +97,11 @@ describe("ReceiptPrint SgHermes parity", () => {
       />,
     );
 
-    // Banner/watermark/document line anuncian la previsualización.
-    expect(screen.getAllByText(/PREVISUALIZACIÓN/).length).toBeGreaterThan(0);
-    // Nunca se muestra un número oficial en modo preview.
+    // No debe mostrar marcas o textos de PREVISUALIZACIÓN encima del ticket.
+    expect(screen.queryByText(/PREVISUALIZACIÓN/i)).toBeNull();
+    expect(screen.queryByText(/no válido como factura/i)).toBeNull();
+    // Conserva el título limpio del comprobante sin número oficial.
+    expect(screen.getByText("FACTURA DE VENTA POS")).toBeDefined();
     expect(screen.queryByText(/FVP 0501/)).toBeNull();
     // View-only: no hay botón de imprimir, pero sí el de cerrar.
     expect(screen.queryByRole("button", { name: /Imprimir Ticket/ })).toBeNull();

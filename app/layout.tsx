@@ -6,6 +6,10 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "MotoShop",
   description: "Consulta remota de catálogo, stock y ventas",
+  icons: {
+    icon: "/icons/icon-192.svg",
+    apple: "/tenants/motoshop/logo.png",
+  },
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

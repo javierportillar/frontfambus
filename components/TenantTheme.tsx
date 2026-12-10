@@ -38,6 +38,7 @@ export function TenantTheme(): null {
       document.head.appendChild(meta);
     }
     meta.setAttribute("content", cfg.color);
+    document.title = cfg.name;
   }, [currentTenant]);
 
   return null;

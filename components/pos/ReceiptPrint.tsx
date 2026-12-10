@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getTenantReceipt } from "@/lib/tenant/config";
+import { getTenantDisplay, getTenantReceipt } from "@/lib/tenant/config";
 import type { SalePayload } from "@/lib/pos/types";
 
 interface ReceiptPrintProps {
@@ -126,6 +126,7 @@ export function ReceiptPrint({
 
   // Fail-closed: sin identidad de tenant no se imprime identidad de otro tenant.
   const receipt = getTenantReceipt(tenant);
+  const tenantDisplay = receipt ? getTenantDisplay(tenant) : undefined;
 
   // Modo previsualización: view-only, sin número oficial y sin imprimir.
   const isPreview = preview === true;
@@ -233,11 +234,7 @@ export function ReceiptPrint({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={
-          isPreview
-            ? "Previsualización de factura (no imprimible)"
-            : "Comprobante de venta para impresión"
-        }
+        aria-label="Comprobante de venta para impresión"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose?.();
         }}
@@ -251,9 +248,7 @@ export function ReceiptPrint({
                 <path d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2" />
                 <path d="M6 14h12v8H6z" />
               </svg>
-              <span className="text-sm font-black">
-                {isPreview ? "Previsualización de Factura" : "Comprobante de Venta"}
-              </span>
+              <span className="text-sm font-black">Comprobante de Venta</span>
             </div>
 
             {/* Selector de ancho de rollo térmico */}
@@ -295,58 +290,32 @@ export function ReceiptPrint({
               }}
               className="bg-white p-4 text-black shadow-lg border border-neutral-300 rounded-sm leading-snug"
             >
-              {isPreview && (
-                <div
-                  aria-hidden="true"
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    overflow: "hidden",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    pointerEvents: "none",
-                  }}
-                >
-                  <span
-                    style={{
-                      transform: "rotate(-30deg)",
-                      fontSize: "22pt",
-                      fontWeight: 800,
-                      letterSpacing: "1px",
-                      textTransform: "uppercase",
-                      color: "rgba(0,0,0,0.08)",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
-                    PREVISUALIZACIÓN
-                  </span>
-                </div>
-              )}
-
-              {isPreview && (
-                <div
-                  role="note"
-                  style={{
-                    position: "relative",
-                    zIndex: 2,
-                    marginBottom: "4px",
-                    border: "1px solid #000",
-                    padding: "2px 3px",
-                    textAlign: "center",
-                    fontWeight: 700,
-                    fontSize: "9pt",
-                    lineHeight: 1.2,
-                  }}
-                >
-                  PREVISUALIZACIÓN — no válido como factura
-                </div>
-              )}
-
               {receipt ? (
                 <>
-                  {/* 1. Encabezado del negocio (identidad real por tenant) */}
+                  {/* 1. Encabezado del negocio (logo + identidad real por tenant) */}
                   <div style={{ textAlign: "center" }}>
+                    {tenantDisplay?.logo && (
+                      <div
+                        style={{
+                          marginBottom: "6px",
+                          display: "flex",
+                          justifyContent: "center",
+                        }}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={tenantDisplay.logo}
+                          alt={tenantDisplay.name}
+                          style={{
+                            maxHeight: paperWidth === "58mm" ? "38px" : "48px",
+                            maxWidth: "85%",
+                            width: "auto",
+                            objectFit: "contain",
+                            borderRadius: "4px",
+                          }}
+                        />
+                      </div>
+                    )}
                     <div style={{ fontSize: "13pt", fontWeight: 700, lineHeight: 1.15 }}>
                       {receipt.name}
                     </div>
@@ -360,9 +329,11 @@ export function ReceiptPrint({
 
                   <div style={SEPARATOR_STYLE} />
 
-                  {/* 2. Línea del documento: número REAL del ERP o PREVISUALIZACIÓN */}
+                  {/* 2. Línea del documento: número REAL del ERP o título limpio antes de emitir */}
                   <div style={{ textAlign: "center", fontWeight: 700, fontSize: "10.5pt" }}>
-                    {receipt.docTitle} No.  {isPreview ? "PREVISUALIZACIÓN" : documentLabel}
+                    {isPreview
+                      ? receipt.docTitle
+                      : `${receipt.docTitle} No.  ${documentLabel}`}
                   </div>
                   {!isPreview && !hasDocumentLabel && (
                     <div style={{ textAlign: "center", fontSize: "8pt", fontStyle: "italic" }}>

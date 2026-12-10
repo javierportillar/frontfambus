@@ -92,7 +92,12 @@ export function LogoMark({
       <img
         src={src}
         alt={alt}
-        style={{ height: `${size}px`, width: `${size}px`, objectFit: "contain" }}
+        style={{
+          height: `${size}px`,
+          width: "auto",
+          maxWidth: `${Math.round(size * 1.6)}px`,
+          objectFit: "contain",
+        }}
       />
     </div>
   );
