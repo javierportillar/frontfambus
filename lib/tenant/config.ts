@@ -26,6 +26,7 @@ export interface TenantDisplay {
   description: string;
   shortDescription: string;
   logo: string; // path relativo a /public/tenants/{slug}/
+  favicon: string; // icono cuadrado 192x192 para pestaña del navegador / PWA
   color: string; // color primario (sidebar activo, énfasis, botones primarios)
   accent: string; // color acento (chips, links, detalles)
   surfaceTint: string; // tinte muy claro para fondos secundarios
@@ -39,6 +40,7 @@ const TENANT_DISPLAY: Record<string, TenantDisplay> = {
     description: "Repuestos de moto, Cali",
     shortDescription: "Repuestos y accesorios para motocicletas",
     logo: "/tenants/motoshop/logo.png",
+    favicon: "/tenants/motoshop/favicon.png",
     color: "#7B1818",
     accent: "#C83828",
     surfaceTint: "#FBE9E7",
@@ -63,6 +65,7 @@ const TENANT_DISPLAY: Record<string, TenantDisplay> = {
     description: "Distribuidora de víveres y abarrotes",
     shortDescription: "Víveres, abarrotes y productos esenciales",
     logo: "/tenants/masvital/logo.png",
+    favicon: "/tenants/masvital/favicon.png",
     // Colores extraídos del logo "Más Vital Market":
     //   color: verde forestal del texto "Vital" (#204020 levemente ajustado para vibrancia)
     //   accent: verde lima de la hoja decorativa (#709030 ajustado)

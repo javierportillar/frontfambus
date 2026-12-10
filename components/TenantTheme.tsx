@@ -39,9 +39,26 @@ export function TenantTheme(): null {
     }
     meta.setAttribute("content", cfg.color);
     document.title = cfg.name;
+    applyTenantFavicon(cfg.favicon);
   }, [currentTenant]);
 
   return null;
+}
+
+function applyTenantFavicon(href: string): void {
+  const rels = ["icon", "shortcut icon", "apple-touch-icon"] as const;
+  for (const rel of rels) {
+    let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+    if (!link) {
+      link = document.createElement("link");
+      link.rel = rel;
+      document.head.appendChild(link);
+    }
+    if (rel !== "apple-touch-icon") {
+      link.type = "image/png";
+    }
+    link.href = href;
+  }
 }
 
 function darken(hex: string, amount: number): string {

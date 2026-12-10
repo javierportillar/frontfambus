@@ -7,8 +7,8 @@ export const metadata: Metadata = {
   title: "MotoShop",
   description: "Consulta remota de catálogo, stock y ventas",
   icons: {
-    icon: "/icons/icon-192.svg",
-    apple: "/tenants/motoshop/logo.png",
+    icon: "/tenants/motoshop/favicon.png",
+    apple: "/tenants/motoshop/favicon.png",
   },
   appleWebApp: {
     capable: true,
