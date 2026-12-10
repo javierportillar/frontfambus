@@ -345,7 +345,7 @@ export default function UsuariosAdminPage(): JSX.Element {
               </p>
             </fieldset>
 
-            <Field label="Módulos que puede ver">
+            <Field label="Módulos y operaciones permitidas">
               {form.role === "admin" ? (
                 <p className="text-sm text-text-muted">Admin ve todos los módulos disponibles.</p>
               ) : (
@@ -362,6 +362,9 @@ export default function UsuariosAdminPage(): JSX.Element {
                   ))}
                 </div>
               )}
+              <p className="mt-2 text-xs text-text-muted">
+                Para facturar, habilita “POS: facturar ventas”. El historial y la reimpresión requieren también “POS: consultar ventas y comprobantes”. Caja es independiente. Para modificar productos o proveedores, habilita “Maestros: crear y editar”; ese permiso también permite consultarlos. Anular documentos requiere además el rol gerente o admin.
+              </p>
             </Field>
 
             {editing && (

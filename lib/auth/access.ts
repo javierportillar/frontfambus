@@ -20,8 +20,8 @@ const ASSISTANT_DOMAIN_FEATURES: Readonly<Record<string, readonly string[]>> = {
   alerts: ["alerts"],
   forecasts: ["forecast"],
   analyses: ["analisis", "forecast"],
-  expenses: ["gastos"],
-  expiry: ["catalogo"],
+  expenses: ["analisis"],
+  expiry: ["expiry-lots"],
 };
 
 export function isSafeServerHref(href: string): boolean {
@@ -58,12 +58,19 @@ export function canAccessAssistantDomain(domain: string, context: AccessContext)
 export type PathAccessRule =
   | { feature: string }
   | { anyOfFeatures: readonly string[] }
+  | { module: string }
+  | { allOfModules: readonly string[] }
   | { tenantOnly: string }
   | { adminOnly: true };
 
 const PATH_RULES: ReadonlyArray<readonly [string, PathAccessRule]> = [
   ["/catalogo", { tenantOnly: "masvital" }],
   ["/admin/usuarios", { adminOnly: true }],
+  ["/maestros/productos", { module: "erp-masters" }],
+  ["/maestros/terceros", { module: "erp-masters" }],
+  ["/pos/facturas", { allOfModules: ["pos", "erp-invoicing"] }],
+  ["/pos/caja", { module: "erp-cash" }],
+  ["/pos", { module: "erp-invoicing" }],
   ["/admin/pipeline", { feature: "pipeline-observability" }],
   ["/admin/data-catalog", { feature: "data-catalog" }],
   ["/dashboards/movimientos", { feature: "ventas-summary" }],
@@ -100,6 +107,13 @@ export function canAccessFeature(feature: string, context: AccessContext): boole
   return context.allowedModules.includes(feature);
 }
 
+export function canAccessModule(module: string, context: AccessContext): boolean {
+  if (context.role === "admin" || context.allowedModules === null) return true;
+  if (context.allowedModules.includes(module)) return true;
+  // Editing a master necessarily includes access to its list and detail pages.
+  return module === "erp-masters" && context.allowedModules.includes("erp-masters-write");
+}
+
 export function canAccessPath(pathname: string, context: AccessContext): boolean {
   const rule = resolvePathAccess(pathname);
   if (!rule) return true;
@@ -108,5 +122,9 @@ export function canAccessPath(pathname: string, context: AccessContext): boolean
   if ("anyOfFeatures" in rule) {
     return rule.anyOfFeatures.some((feature) => canAccessFeature(feature, context));
   }
+  if ("allOfModules" in rule) {
+    return rule.allOfModules.every((module) => canAccessModule(module, context));
+  }
+  if ("module" in rule) return canAccessModule(rule.module, context);
   return canAccessFeature(rule.feature, context);
 }

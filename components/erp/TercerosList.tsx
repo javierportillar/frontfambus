@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { MaestroFormNotice } from "@/components/erp/MaestroField";
 import { TerceroForm } from "@/components/erp/TerceroForm";
 import { useAuthStore } from "@/lib/auth/store";
+import { canAccessModule } from "@/lib/auth/access";
 import { createTercero, updateTercero } from "@/lib/erp/client";
 import { ErpApiError } from "@/lib/erp/errors";
 import { mapErpErrorToForm, type MasterNotice } from "@/lib/erp/fieldErrors";
@@ -75,7 +76,14 @@ function EstadoTercero({
  */
 export function TercerosList(): JSX.Element {
   const role = useAuthStore((state) => state.role);
-  const canWrite = role === "admin" || role === "gerente";
+  const allowedModules = useAuthStore((state) => state.allowedModules);
+  const canWrite =
+    (role === "admin" || role === "gerente") &&
+    canAccessModule("erp-masters-write", {
+      role,
+      enabledFeatures: [],
+      allowedModules,
+    });
   const { mutate } = useSWRConfig();
 
   const [search, setSearch] = useState("");
