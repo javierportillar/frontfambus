@@ -225,3 +225,134 @@
     font-size: 16px;
   }
 }
+
+/* Keep the POS checkout usable when browser zoom leaves a short viewport. */
+.pos-payment-dialog {
+  max-height: calc(100dvh - 1rem);
+}
+
+.pos-payment-body {
+  scrollbar-gutter: stable;
+}
+
+@media (max-height: 760px) {
+  .pos-payment-dialog {
+    height: calc(100dvh - 1rem);
+    border-radius: 1.25rem;
+  }
+
+  .pos-payment-header {
+    padding: 0.5rem 0.875rem;
+  }
+
+  .pos-payment-total-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.75rem;
+    margin-top: 0.5rem;
+    padding: 0.4rem 0.65rem;
+    text-align: left;
+  }
+
+  .pos-payment-total-label {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .pos-payment-total-amount {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+    font-size: clamp(1.5rem, 4vh, 2rem);
+    line-height: 1.1;
+    text-align: right;
+  }
+
+  .pos-payment-total-details {
+    grid-column: 1;
+    grid-row: 2;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    margin-top: 0;
+    font-size: 0.625rem;
+  }
+
+  .pos-payment-body {
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .pos-payment-customer-card,
+  .pos-payment-mode-card {
+    padding: 0.5rem;
+  }
+
+  .pos-payment-method-option {
+    padding: 0.5rem 0.25rem;
+  }
+
+  .pos-payment-method-option > span:first-child {
+    margin-bottom: 0.125rem;
+    font-size: 1rem;
+  }
+
+  .pos-payment-cash-card {
+    gap: 0.5rem;
+    padding: 0.75rem;
+  }
+
+  .pos-payment-cash-shortcuts {
+    gap: 0.25rem;
+    padding-top: 0;
+  }
+
+  .pos-payment-change-panel {
+    gap: 0.25rem;
+    padding: 0.5rem;
+  }
+
+  .pos-payment-footer {
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .pos-payment-footer button {
+    padding-block: 0.625rem;
+  }
+}
+
+@media (max-height: 760px) and (min-width: 640px) {
+  .pos-payment-footer {
+    flex-direction: row;
+  }
+}
+
+@media (max-height: 560px) {
+  .pos-payment-header {
+    padding: 0.35rem 0.75rem;
+  }
+
+  .pos-payment-header-icon,
+  .pos-payment-header-subtitle {
+    display: none;
+  }
+
+  .pos-payment-header-title {
+    font-size: 0.95rem;
+  }
+
+  .pos-payment-total-card {
+    margin-top: 0.35rem;
+    padding: 0.3rem 0.55rem;
+  }
+
+  .pos-payment-total-amount {
+    font-size: clamp(1.25rem, 3.5vh, 1.65rem);
+  }
+
+  .pos-payment-method-option {
+    padding-block: 0.35rem;
+  }
+}

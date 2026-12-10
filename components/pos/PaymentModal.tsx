@@ -758,27 +758,27 @@ export function PaymentModal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="fixed inset-0 z-50 m-auto flex h-[92vh] max-h-[760px] w-[95vw] max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-surface text-text-primary shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
+      className="pos-payment-dialog fixed inset-0 z-50 m-auto flex h-[92vh] max-h-[760px] w-[95vw] max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-surface text-text-primary shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
       onCancel={(e) => {
         e.preventDefault();
         closePaymentModal();
       }}
     >
       {/* Cabecera de Cobro */}
-      <div className="border-b border-border bg-surface-dark px-6 py-4 text-text-inverse">
-        <div className="flex items-center justify-between">
+      <div className="pos-payment-header shrink-0 border-b border-border bg-surface-dark px-6 py-4 text-text-inverse">
+        <div className="pos-payment-header-main flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-fg shadow-md">
+            <div className="pos-payment-header-icon flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-fg shadow-md">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-5 w-5">
                 <rect x="2" y="5" width="20" height="14" rx="2" />
                 <line x1="2" y1="10" x2="22" y2="10" />
               </svg>
             </div>
             <div>
-              <h2 id={titleId} className="text-lg font-black tracking-tight text-text-inverse leading-tight">
+              <h2 id={titleId} className="pos-payment-header-title text-lg font-black tracking-tight text-text-inverse leading-tight">
                 Finalizar Venta y Cobro
               </h2>
-              <p className="text-xs text-text-muted">
+              <p className="pos-payment-header-subtitle text-xs text-text-muted">
                 {cart.length} ítems • {totals.itemCount % 1 === 0 ? totals.itemCount : Number(totals.itemCount.toFixed(3))} {totals.itemCount === 1 ? "unidad" : "unidades/peso"}
               </p>
             </div>
@@ -796,14 +796,14 @@ export function PaymentModal({
         </div>
 
         {/* Display Gigante del Total a Pagar */}
-        <div className="mt-4 rounded-2xl bg-surface-dark-alt/80 p-4 border border-surface-dark-alt text-center">
-          <span className="text-xs font-bold uppercase tracking-widest text-text-muted">
+        <div className="pos-payment-total-card mt-4 rounded-2xl border border-surface-dark-alt bg-surface-dark-alt/80 p-4 text-center">
+          <span className="pos-payment-total-label text-xs font-bold uppercase tracking-widest text-text-muted">
             Total a Cobrar
           </span>
-          <div className="text-4xl font-black text-primary tracking-tight mt-0.5">
+          <div className="pos-payment-total-amount mt-0.5 text-4xl font-black tracking-tight text-primary">
             {formatMoneyFull(totals.total)}
           </div>
-          <div className="mt-1 flex items-center justify-center gap-3 text-xs text-text-muted">
+          <div className="pos-payment-total-details mt-1 flex items-center justify-center gap-3 text-xs text-text-muted">
             <span>Subtotal: {formatMoneyFull(totals.subtotal)}</span>
             {totals.totalDiscount > 0 && (
               <span>• Dcto: -{formatMoneyFull(totals.totalDiscount)}</span>
@@ -816,7 +816,7 @@ export function PaymentModal({
       </div>
 
       {/* Cuerpo del formulario con scroll */}
-      <div className="flex-1 overflow-y-auto px-6 py-4 space-y-4">
+      <div className="pos-payment-body min-h-0 flex flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-6 py-4">
         {errorMessage && (
           <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-semibold text-rose-700">
             {errorMessage}
@@ -824,7 +824,7 @@ export function PaymentModal({
         )}
 
         {/* Sección de Cliente y Tipo de Documento */}
-        <div className="rounded-2xl border border-border bg-surface-alt/70 p-3.5">
+        <div className="pos-payment-customer-card rounded-2xl border border-border bg-surface-alt/70 p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4 text-text-muted">
@@ -999,7 +999,7 @@ export function PaymentModal({
         </div>
 
         {/* Selector de Modo: Una forma de pago vs Varias formas de pago (sgHermes) */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface-alt/70 p-2.5">
+        <div className="pos-payment-mode-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface-alt/70 p-2.5">
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
               Modo de Cobro:
@@ -1102,6 +1102,7 @@ export function PaymentModal({
                       id="newSplitAmountInput"
                       type="number"
                       step="50"
+                      onWheel={(event) => event.currentTarget.blur()}
                       value={newSplitAmount || ""}
                       onChange={(e) =>
                         setNewSplitAmount(Math.max(0, parseInt(e.target.value, 10) || 0))
@@ -1544,7 +1545,7 @@ export function PaymentModal({
           /* ======================================================== */
           <>
             {/* Métodos de Pago */}
-            <div>
+            <div className="pos-payment-methods">
               <label className="block text-xs font-bold uppercase tracking-wider text-text-muted mb-2">
                 Método de Pago
               </label>
@@ -1568,7 +1569,7 @@ export function PaymentModal({
                           setCashReceived(totals.total);
                         }
                       }}
-                      className={`flex flex-col items-center justify-center rounded-2xl border p-3 text-center transition-all ${
+                      className={`pos-payment-method-option flex flex-col items-center justify-center rounded-2xl border p-3 text-center transition-all ${
                         isSelected
                           ? "border-primary bg-primary/10 text-primary font-bold shadow-xs ring-2 ring-primary/20"
                           : "border-border bg-surface hover:bg-surface-alt text-text-secondary"
@@ -1584,7 +1585,7 @@ export function PaymentModal({
 
             {/* Panel específico de Efectivo con atajos COP */}
             {selectedMethod === "EFECTIVO" && (
-              <div className="rounded-2xl border border-border bg-surface p-4 space-y-3">
+              <div className="pos-payment-cash-card flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
                 <div className="flex items-center justify-between">
                   <label
                     htmlFor="cashReceivedInput"
@@ -1610,6 +1611,7 @@ export function PaymentModal({
                     ref={cashInputRef}
                     type="number"
                     step="50"
+                    onWheel={(event) => event.currentTarget.blur()}
                     value={cashReceived || ""}
                     onChange={(e) =>
                       setCashReceived(Math.max(0, parseInt(e.target.value, 10) || 0))
@@ -1620,7 +1622,7 @@ export function PaymentModal({
                 </div>
 
                 {/* Atajos de billetes colombianos */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <div className="pos-payment-cash-shortcuts flex flex-wrap items-center gap-1.5 pt-1">
                   <span className="text-[11px] font-bold text-text-muted mr-1">Billetes:</span>
                   {[10000, 20000, 50000, 100000].map((val) => (
                     <button
@@ -1643,7 +1645,7 @@ export function PaymentModal({
 
                 {/* Banner de Cambio / Vueltas */}
                 <div
-                  className={`flex flex-col gap-2 rounded-xl p-3 border ${
+                  className={`pos-payment-change-panel flex flex-col gap-2 rounded-xl border p-3 ${
                     cashReceived >= totals.total
                       ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-800"
                       : "bg-amber-500/10 border-amber-500/30 text-amber-800"
@@ -2023,7 +2025,7 @@ export function PaymentModal({
       </div>
 
       {/* Footer de Acciones */}
-      <div className="border-t border-border bg-surface-alt px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <div className="pos-payment-footer shrink-0 border-t border-border bg-surface-alt px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
         <button
           type="button"
           onClick={closePaymentModal}
