@@ -12,6 +12,8 @@
 export interface TenantReceiptIdentity {
   /** Razón social / nombre impreso en la cabecera (SgHermes Trae_TituTiq). */
   name: string;
+  /** Oculta el nombre de la razón social cuando el logo ya identifica el negocio. */
+  showName?: boolean;
   /** NIT con dígito de verificación, tal como lo imprime el legacy. */
   nit: string;
   /** Líneas adicionales de la cabecera, en orden de impresión. */
@@ -45,9 +47,10 @@ const TENANT_DISPLAY: Record<string, TenantDisplay> = {
     accent: "#C83828",
     surfaceTint: "#FBE9E7",
     receipt: {
-      // Paridad exacta con el legacy: Trae_TituTiq imprime terceros.razsoc.
-      // Es intencional que NO sea la marca; reproduce la tirilla real.
+      // La razón social es el nombre personal del titular. La marca del negocio
+      // ya aparece en el logo y las líneas siguientes identifican a MotoShop.
       name: "LIZETH STEPHANIA PORTILLA ROSERO",
+      showName: false,
       nit: "1085320887-9",
       lines: [
         "LIDERES EN REPUESTOS Y MANTENIMIENTO DE MOTOS",

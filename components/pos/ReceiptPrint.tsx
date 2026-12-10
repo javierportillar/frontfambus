@@ -343,9 +343,11 @@ export function ReceiptPrint({
                         />
                       </div>
                     )}
-                    <div style={{ fontSize: "13pt", fontWeight: 700, lineHeight: 1.15 }}>
-                      {receipt.name}
-                    </div>
+                      {receipt.showName !== false && (
+                        <div style={{ fontSize: "13pt", fontWeight: 700, lineHeight: 1.15 }}>
+                          {receipt.name}
+                        </div>
+                      )}
                     {receipt.lines.map((line, idx) => (
                       <div key={idx} style={{ fontSize: "9pt", lineHeight: 1.2 }}>
                         {line}
