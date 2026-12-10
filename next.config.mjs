@@ -6,9 +6,21 @@ import defaultRuntimeCaching from "next-pwa/cache.js";
 // default shared `apis` cache can return stale or another tenant's response
 // when the network exceeds its timeout. Keep API data network-only; SWR owns
 // the in-memory client cache and refetch lifecycle.
-const runtimeCaching = defaultRuntimeCaching.filter(
-  (entry) => entry.options?.cacheName !== "apis",
-);
+// Renombrar `static-image-assets` -> `static-image-assets-v2` invalida respuestas
+// HTML viejas cacheadas antes de excluir `/tenants/` y `/logo.png` en middleware.
+const runtimeCaching = defaultRuntimeCaching
+  .filter((entry) => entry.options?.cacheName !== "apis")
+  .map((entry) =>
+    entry.options?.cacheName === "static-image-assets"
+      ? {
+          ...entry,
+          options: {
+            ...entry.options,
+            cacheName: "static-image-assets-v2",
+          },
+        }
+      : entry,
+  );
 
 runtimeCaching.unshift({
   urlPattern: ({ url }) =>
@@ -21,6 +33,7 @@ const withPWA = withPWAInit({
   dest: "public",
   register: true,
   skipWaiting: true,
+  cleanupOutdatedCaches: true,
   disable: process.env.NODE_ENV === "development",
   runtimeCaching,
 });

@@ -7,6 +7,8 @@ const PUBLIC_PATHS = [
   "/api/auth/login",
   "/api/auth/refresh",
   "/api/auth/logout",
+  "/tenants/",
+  "/logo.png",
 ];
 
 export function middleware(req: NextRequest) {
@@ -45,5 +47,7 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|workbox-|icons/).*)"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|manifest.json|sw.js|workbox-|icons/|tenants/|logo\\.png).*)",
+  ],
 };

@@ -33,4 +33,20 @@ describe("catalog middleware", () => {
 
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
+
+  it("never redirects tenant logos or root logo when changing tenants without motoshop_tenant cookie", () => {
+    for (const asset of [
+      "/tenants/motoshop/logo.png",
+      "/tenants/masvital/logo.png",
+      "/logo.png",
+    ]) {
+      const noTenant = middleware(request(asset, "motoshop_token=valid-token"));
+      expect(noTenant.status).toBe(200);
+      expect(noTenant.headers.get("x-middleware-next")).toBe("1");
+
+      const loggedOut = middleware(request(asset, ""));
+      expect(loggedOut.status).toBe(200);
+      expect(loggedOut.headers.get("x-middleware-next")).toBe("1");
+    }
+  });
 });
