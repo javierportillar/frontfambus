@@ -221,8 +221,9 @@ export function ReceiptPrint({
 
           #thermal-receipt-container {
             position: static !important;
-            width: ${paperWidth === "80mm" ? "72mm" : "48mm"} !important;
-            max-width: ${paperWidth === "80mm" ? "72mm" : "48mm"} !important;
+            box-sizing: border-box !important;
+            width: ${paperWidth === "80mm" ? "68mm" : "46mm"} !important;
+            max-width: ${paperWidth === "80mm" ? "68mm" : "46mm"} !important;
             margin: 0 !important;
             padding: 1.5mm 2mm !important;
             border: none !important;
@@ -309,11 +310,12 @@ export function ReceiptPrint({
               id="thermal-receipt-container"
               data-preview={isPreview ? "true" : undefined}
               style={{
-                width: paperWidth === "80mm" ? "320px" : "240px",
+                width: paperWidth === "80mm" ? "257px" : "174px",
+                boxSizing: "border-box",
                 fontFamily: 'Arial, "Arial CE", sans-serif',
                 position: "relative",
               }}
-              className="bg-white p-4 text-black shadow-lg border border-neutral-300 rounded-sm leading-snug"
+              className="bg-white p-2 text-black shadow-lg border border-neutral-300 rounded-sm leading-snug"
             >
               {receipt ? (
                 <>
@@ -383,6 +385,7 @@ export function ReceiptPrint({
                     style={{
                       width: "100%",
                       borderCollapse: "collapse",
+                      tableLayout: "fixed",
                       fontSize: "9pt",
                     }}
                   >
