@@ -25,7 +25,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
 const ROLE_LABELS: Record<UserRole, string> = {
   admin: "Admin",
   gerente: "Gerencia",
-  vendedor: "Empleado",
+  vendedor: "Vendedor",
 };
 
 type FormState = {
@@ -401,10 +401,13 @@ export default function UsuariosAdminPage(): JSX.Element {
                   onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
                   className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary"
                 >
-                  <option value="vendedor">Empleado (sólo lectura)</option>
+                  <option value="vendedor">Vendedor (empleado)</option>
                   <option value="gerente">Gerencia (puede editar)</option>
                   <option value="admin">Admin (todo + usuarios)</option>
                 </select>
+                <p className="mt-1 text-xs text-text-muted">
+                  Vendedor puede facturar en el POS cuando tiene activo ese permiso; los demás accesos dependen de los módulos seleccionados.
+                </p>
               </Field>
             </div>
 
