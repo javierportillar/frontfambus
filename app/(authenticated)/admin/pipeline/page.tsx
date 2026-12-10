@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuthStore } from "@/lib/auth/store";
+import { getTenantDisplay } from "@/lib/tenant/config";
 import {
   usePipelineRuns,
   usePipelineRun,
@@ -243,6 +244,8 @@ function SummaryCards() {
 export default function PipelinePage(): JSX.Element {
   const router = useRouter();
   const role = useAuthStore((s) => s.role);
+  const currentTenant = useAuthStore((s) => s.currentTenant) ?? "motoshop";
+  const tenantName = getTenantDisplay(currentTenant)?.name ?? currentTenant;
   const [selectedPipeline, setSelectedPipeline] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [selectedRun, setSelectedRun] = useState<number | null>(null);
@@ -264,7 +267,10 @@ export default function PipelinePage(): JSX.Element {
 
       <div>
         <h1 className="text-xl font-bold text-text-primary">Actualización de datos</h1>
-        <p className="text-sm text-text-muted">Estado de las corridas del pipeline de datos</p>
+        <p className="text-sm text-text-muted">
+          Estado del cluster en tiempo real y corridas del pipeline de{" "}
+          <span className="font-medium text-text-primary">{tenantName}</span>
+        </p>
         <Link href="/admin/data-catalog" className="text-xs text-accent hover:underline mt-1 inline-block">
           Ver tablas generadas →
         </Link>

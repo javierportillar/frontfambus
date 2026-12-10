@@ -340,7 +340,7 @@ describe("checkClusterStatus", () => {
     global.fetch = originalFetch;
   });
 
-  it("con todo online, el activo es el nodo del negocio (no Render)", async () => {
+  it("con todo online, cada negocio va en su propio PC y Render queda en standby", async () => {
     global.fetch = vi.fn().mockImplementation(() =>
       Promise.resolve(new Response(JSON.stringify({ status: "ok" }), { status: 200 })),
     );
@@ -350,12 +350,42 @@ describe("checkClusterStatus", () => {
     // Orden real del tráfico: nodo propio -> otro nodo -> Render.
     expect(status.activeNode?.id).toBe("motoshop");
     expect(status.nodes).toHaveLength(3);
+    expect(status.tenantHosts?.motoshop?.id).toBe("motoshop");
+    expect(status.tenantHosts?.masvital?.id).toBe("masvital");
+
+    const motoshopNode = status.nodes.find((n) => n.id === "motoshop");
+    const masvitalNode = status.nodes.find((n) => n.id === "masvital");
     const renderNode = status.nodes.find((n) => n.id === "render");
+    expect(motoshopNode?.hostedTenants).toEqual(["motoshop"]);
+    expect(masvitalNode?.hostedTenants).toEqual(["masvital"]);
+    expect(masvitalNode?.freshnessTenant).toBe("masvital");
     expect(renderNode?.status).toBe("online");
+    expect(renderNode?.hostedTenants).toEqual([]);
     expect(renderNode?.isActive).toBe(false);
   });
 
-  it("si los nodos están caídos, Render sí queda como activo", async () => {
+  it("si un PC local está apagado, el otro PC online aloja ambos negocios", async () => {
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url.includes("masvital-local")) {
+        return Promise.reject(new Error("offline"));
+      }
+      return Promise.resolve(new Response(JSON.stringify({ status: "ok" }), { status: 200 }));
+    });
+
+    const status = await checkClusterStatus("masvital");
+
+    expect(status.activeNode?.id).toBe("motoshop");
+    expect(status.tenantHosts?.motoshop?.id).toBe("motoshop");
+    expect(status.tenantHosts?.masvital?.id).toBe("motoshop");
+    expect(status.nodes.find((n) => n.id === "motoshop")?.hostedTenants).toEqual([
+      "masvital",
+      "motoshop",
+    ]);
+    expect(status.nodes.find((n) => n.id === "masvital")?.hostedTenants).toEqual([]);
+    expect(status.nodes.find((n) => n.id === "render")?.hostedTenants).toEqual([]);
+  });
+
+  it("si los nodos están caídos, Render aloja ambos negocios", async () => {
     global.fetch = vi.fn().mockImplementation((url: string) => {
       if (url.includes(PRIMARY_API_BASE)) {
         return Promise.resolve(new Response(JSON.stringify({ status: "ok" }), { status: 200 }));
@@ -366,7 +396,13 @@ describe("checkClusterStatus", () => {
     const status = await checkClusterStatus("motoshop");
 
     expect(status.activeNode?.id).toBe("render");
+    expect(status.tenantHosts?.motoshop?.id).toBe("render");
+    expect(status.tenantHosts?.masvital?.id).toBe("render");
     expect(status.nodes.find((n) => n.id === "render")?.isActive).toBe(true);
+    expect(status.nodes.find((n) => n.id === "render")?.hostedTenants).toEqual([
+      "masvital",
+      "motoshop",
+    ]);
   });
 
   it("falls back to MotoShop PC when Render is suspended and tenant is motoshop", async () => {

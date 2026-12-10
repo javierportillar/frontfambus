@@ -29,18 +29,28 @@ export interface NodeFreshnessInfo {
   fileSizeBytes?: number | null;
 }
 
+export type TenantHostId = "motoshop" | "masvital";
+
 export interface ClusterNodeStatus extends BackendNodeInfo {
   status: NodeHealthStatus;
   statusCode: number | null;
   latencyMs: number | null;
   isActive: boolean;
   freshness?: NodeFreshnessInfo | null;
+  freshnessTenant?: string | null;
+  hostedTenants?: TenantHostId[];
+}
+
+export interface ClusterTenantHosts {
+  motoshop: BackendNodeInfo | null;
+  masvital: BackendNodeInfo | null;
 }
 
 export interface ClusterStatus {
   activeNode: BackendNodeInfo | null;
   currentTenant: string | null;
   nodes: ClusterNodeStatus[];
+  tenantHosts?: ClusterTenantHosts;
   checkedAt: string;
 }
 
@@ -479,17 +489,49 @@ async function executeFallbackCascade(
   return null;
 }
 
-async function probeNode(
-  baseUrl: string,
-  timeoutMs: number,
-  tenant: string | null,
-): Promise<{
+/**
+ * Resuelve en qué nodo queda alojado realmente cada negocio según disponibilidad:
+ * - Cada negocio vive en su propio PC cuando está online.
+ * - Si un PC está caído/apagado, ese negocio pasa al otro PC si está online.
+ * - Si ambos PCs están caídos, ambos pasan a Render como último recurso.
+ */
+export function resolveClusterHosts(
+  nodes: ReadonlyArray<BackendNodeInfo & { status: NodeHealthStatus }>,
+): ClusterTenantHosts {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+
+  const pickFirstOnline = (order: BackendNodeId[]): BackendNodeInfo | null => {
+    for (const id of order) {
+      const candidate = byId.get(id);
+      if (candidate && candidate.status === "online") {
+        return {
+          id: candidate.id,
+          name: candidate.name,
+          url: candidate.url,
+          isPrimary: candidate.isPrimary,
+        };
+      }
+    }
+    return null;
+  };
+
+  return {
+    motoshop: pickFirstOnline(["motoshop", "masvital", "render"]),
+    masvital: pickFirstOnline(["masvital", "motoshop", "render"]),
+  };
+}
+
+interface NodeHealthProbe {
   info: BackendNodeInfo;
   status: NodeHealthStatus;
   statusCode: number | null;
   latencyMs: number | null;
-  freshness?: NodeFreshnessInfo | null;
-}> {
+}
+
+async function probeNodeHealth(
+  baseUrl: string,
+  timeoutMs: number,
+): Promise<NodeHealthProbe> {
   const info = identifyNode(baseUrl);
   const targetUrl = `${baseUrl.replace(/\/$/, "")}/health`;
   const controller = new AbortController();
@@ -509,56 +551,27 @@ async function probeNode(
     clearTimeout(timer);
 
     if (res.status < 400) {
-      let freshness: NodeFreshnessInfo | null = null;
-      try {
-        const tenantParam = tenant ? `?tenant=${encodeURIComponent(tenant)}` : "";
-        const freshUrl = `${baseUrl.replace(/\/$/, "")}/api/health/data-freshness${tenantParam}`;
-        const freshCtrl = new AbortController();
-        const freshTimer = setTimeout(() => freshCtrl.abort(), 2000);
-        const freshRes = await fetch(freshUrl, {
-          method: "GET",
-          signal: freshCtrl.signal,
-          cache: "no-store",
-        });
-        clearTimeout(freshTimer);
-        if (freshRes.ok) {
-          const freshJson = await freshRes.json();
-          freshness = {
-            status: freshJson.status,
-            backend: freshJson.backend,
-            lagHours: typeof freshJson.lag_hours === "number" ? freshJson.lag_hours : null,
-            fileMtimeUtc: freshJson.file_mtime_utc ?? null,
-            fileSizeBytes: freshJson.file_size_bytes ?? null,
-          };
-        }
-      } catch {
-        // Freshness probe is non-blocking and optional
-      }
-
       return {
         info,
         status: "online",
         statusCode: res.status,
         latencyMs,
-        freshness,
       };
-    } else if (res.status === 502 || res.status === 503 || res.status === 504) {
+    }
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
       return {
         info,
         status: "suspended",
         statusCode: res.status,
         latencyMs,
-        freshness: null,
-      };
-    } else {
-      return {
-        info,
-        status: "offline",
-        statusCode: res.status,
-        latencyMs,
-        freshness: null,
       };
     }
+    return {
+      info,
+      status: "offline",
+      statusCode: res.status,
+      latencyMs,
+    };
   } catch {
     clearTimeout(timer);
     return {
@@ -566,8 +579,37 @@ async function probeNode(
       status: "offline",
       statusCode: null,
       latencyMs: null,
-      freshness: null,
     };
+  }
+}
+
+async function probeNodeFreshness(
+  baseUrl: string,
+  tenant: string | null,
+): Promise<NodeFreshnessInfo | null> {
+  try {
+    const tenantParam = tenant ? `?tenant=${encodeURIComponent(tenant)}` : "";
+    const freshUrl = `${baseUrl.replace(/\/$/, "")}/api/health/data-freshness${tenantParam}`;
+    const freshCtrl = new AbortController();
+    const freshTimer = setTimeout(() => freshCtrl.abort(), 2000);
+    const freshRes = await fetch(freshUrl, {
+      method: "GET",
+      signal: freshCtrl.signal,
+      cache: "no-store",
+    });
+    clearTimeout(freshTimer);
+    if (!freshRes.ok) return null;
+
+    const freshJson = await freshRes.json();
+    return {
+      status: freshJson.status,
+      backend: freshJson.backend,
+      lagHours: typeof freshJson.lag_hours === "number" ? freshJson.lag_hours : null,
+      fileMtimeUtc: freshJson.file_mtime_utc ?? null,
+      fileSizeBytes: freshJson.file_size_bytes ?? null,
+    };
+  } catch {
+    return null;
   }
 }
 
@@ -580,15 +622,16 @@ export function clearClusterStatusCache(): void {
 
 /**
  * Probes all candidate base nodes (Render, MotoShop PC, MasVital PC) on /health in parallel
- * to return live cluster status, latency, and the currently active node for the given tenant.
- * Uses a short 5-second TTL cache to prevent probe storms across concurrent requests.
+ * to return live cluster status, latency, hosted tenants per node, and the active node for
+ * the current tenant. Uses a short 5-second TTL cache to prevent probe storms.
  */
 export async function checkClusterStatus(
   tenant: string | null,
   probeTimeoutMs = 3000,
   skipCache = false,
 ): Promise<ClusterStatus> {
-  const cacheKey = (tenant ?? "_default").toLowerCase();
+  const normalizedTenant = tenant?.trim().toLowerCase() || null;
+  const cacheKey = normalizedTenant ?? "_default";
   const now = Date.now();
   const cached = clusterStatusCache.get(cacheKey);
 
@@ -602,43 +645,59 @@ export async function checkClusterStatus(
     MASVITAL_LOCAL_BASE,
   ];
 
-  const probeResults = await Promise.all(
-    candidateBases.map((base) => probeNode(base, probeTimeoutMs, tenant)),
+  const healthProbes = await Promise.all(
+    candidateBases.map((base) => probeNodeHealth(base, probeTimeoutMs)),
   );
 
-  const renderProbe = probeResults.find((p) => p.info.id === "render");
-  const motoshopProbe = probeResults.find((p) => p.info.id === "motoshop");
-  const masvitalProbe = probeResults.find((p) => p.info.id === "masvital");
+  const tenantHosts = resolveClusterHosts(
+    healthProbes.map((p) => ({ ...p.info, status: p.status })),
+  );
+  const activeNode =
+    normalizedTenant === "masvital" ? tenantHosts.masvital : tenantHosts.motoshop;
 
-  // Orden REAL del tráfico (desde f913215): el nodo del negocio primero; el
-  // otro nodo después; Render queda como último recurso. Antes este panel
-  // declaraba "activo" a Render sólo porque estaba online, aunque la app
-  // estuviera pegándole al nodo.
-  const orden =
-    tenant?.toLowerCase() === "masvital"
-      ? [masvitalProbe, motoshopProbe, renderProbe]
-      : [motoshopProbe, masvitalProbe, renderProbe];
-  let activeNode: BackendNodeInfo | null = null;
-  for (const candidato of orden) {
-    if (candidato && candidato.status === "online") {
-      activeNode = candidato.info;
-      break;
-    }
-  }
+  const nodes: ClusterNodeStatus[] = await Promise.all(
+    healthProbes.map(async (p) => {
+      const hostedTenants: TenantHostId[] = [];
+      if (tenantHosts.masvital?.id === p.info.id) hostedTenants.push("masvital");
+      if (tenantHosts.motoshop?.id === p.info.id) hostedTenants.push("motoshop");
 
-  const nodes: ClusterNodeStatus[] = probeResults.map((p) => ({
-    ...p.info,
-    status: p.status,
-    statusCode: p.statusCode,
-    latencyMs: p.latencyMs,
-    isActive: activeNode !== null && p.info.id === activeNode.id,
-    freshness: p.freshness ?? null,
-  }));
+      const isActive = activeNode !== null && p.info.id === activeNode.id;
+
+      // Para el nodo activo de la sesión se consulta la frescura del negocio actual
+      // (para el banner superior); para otro nodo local online que aloja su propio
+      // negocio se consulta la frescura real de ese negocio.
+      const freshnessTenant: string | null =
+        p.status !== "online"
+          ? null
+          : isActive && normalizedTenant
+            ? normalizedTenant
+            : hostedTenants.length === 1
+              ? (hostedTenants[0] ?? null)
+              : normalizedTenant;
+
+      const freshness =
+        p.status === "online"
+          ? await probeNodeFreshness(p.info.url, freshnessTenant)
+          : null;
+
+      return {
+        ...p.info,
+        status: p.status,
+        statusCode: p.statusCode,
+        latencyMs: p.latencyMs,
+        isActive,
+        freshness,
+        freshnessTenant,
+        hostedTenants,
+      };
+    }),
+  );
 
   const result: ClusterStatus = {
     activeNode,
     currentTenant: tenant,
     nodes,
+    tenantHosts,
     checkedAt: new Date(now).toISOString(),
   };
 
