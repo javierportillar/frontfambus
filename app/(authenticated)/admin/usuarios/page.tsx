@@ -50,6 +50,85 @@ const EMPTY_FORM: FormState = {
   active: true,
 };
 
+type PermissionModule = { key: string; label: string };
+type PermissionGroupDefinition = {
+  key: string;
+  label: string;
+  description: string;
+  moduleKeys: readonly string[];
+};
+
+const PERMISSION_GROUPS: PermissionGroupDefinition[] = [
+  {
+    key: "pos",
+    label: "Punto de venta",
+    description: "Facturar ventas, consultar el historial y reimprimir comprobantes.",
+    moduleKeys: ["erp-invoicing", "pos"],
+  },
+  {
+    key: "cash",
+    label: "Caja y bancos",
+    description: "Movimientos de caja, arqueos y verificación de pagos.",
+    moduleKeys: ["erp-cash"],
+  },
+  {
+    key: "masters",
+    label: "Productos y terceros",
+    description: "Consulta y edición del maestro de productos y terceros.",
+    moduleKeys: ["erp-masters", "erp-masters-write"],
+  },
+  {
+    key: "sales",
+    label: "Ventas, compras y clientes",
+    description: "Movimientos, facturas, compras, proveedores, clientes y vendedores.",
+    moduleKeys: ["ventas-summary", "vendedores"],
+  },
+  {
+    key: "inventory",
+    label: "Inventario",
+    description: "Existencias, vencimientos, análisis ABC y productos sin movimiento.",
+    moduleKeys: ["inventario", "expiry-lots", "abc", "dormidos"],
+  },
+  {
+    key: "analysis",
+    label: "Análisis y planificación",
+    description: "Pronósticos, decisiones, acciones y cohortes.",
+    moduleKeys: ["decisiones", "analisis", "forecast", "acciones", "cohortes"],
+  },
+  {
+    key: "tools",
+    label: "Herramientas y seguimiento",
+    description: "Asistente, alertas, monitoreo del sistema y catálogo de datos.",
+    moduleKeys: ["alerts", "drift", "chat-ia", "pipeline-observability", "data-catalog"],
+  },
+  {
+    key: "documents",
+    label: "Documentos especiales",
+    description: "Anulación de documentos, disponible solo para Gerencia o Admin.",
+    moduleKeys: ["erp-anulaciones"],
+  },
+];
+
+const MODULE_HELP: Record<string, string> = {
+  "erp-invoicing": "Facturar ventas desde el POS.",
+  pos: "Da acceso al historial. La vista de facturas y la reimpresión requieren también Facturar ventas.",
+  "erp-cash": "Incluye verificación de pagos desde el POS.",
+  "erp-masters": "Permite consultar productos y terceros.",
+  "erp-masters-write": "Incluye consulta; requiere rol Gerencia o Admin.",
+  "erp-anulaciones": "Requiere rol Gerencia o Admin.",
+};
+
+const GROUPED_MODULE_KEYS = new Set(PERMISSION_GROUPS.flatMap((group) => group.moduleKeys));
+
+function permissionGroupLabels(moduleKeys: readonly string[]): string[] {
+  const selected = new Set(moduleKeys);
+  const labels = PERMISSION_GROUPS
+    .filter((group) => group.moduleKeys.some((key) => selected.has(key)))
+    .map((group) => group.label);
+  if (moduleKeys.some((key) => !GROUPED_MODULE_KEYS.has(key))) labels.push("Otros módulos");
+  return labels;
+}
+
 export default function UsuariosAdminPage(): JSX.Element {
   const router = useRouter();
   const role = useAuthStore((s) => s.role);
@@ -64,8 +143,30 @@ export default function UsuariosAdminPage(): JSX.Element {
   const { data, isLoading, error } = usersReq;
   const modulesReq = useAssignableModules();
   const modules = useMemo(() => modulesReq.data?.modules ?? [], [modulesReq.data]);
+  const permissionGroups = useMemo(() => {
+    const groups = PERMISSION_GROUPS.map((group) => ({
+      ...group,
+      modules: modules.filter((module) => group.moduleKeys.includes(module.key)),
+    })).filter((group) => group.modules.length > 0);
+    const otherModules = modules.filter((module) => !GROUPED_MODULE_KEYS.has(module.key));
+    if (otherModules.length > 0) {
+      groups.push({
+        key: "other",
+        label: "Otros módulos",
+        description: "Permisos adicionales disponibles en el catálogo.",
+        moduleKeys: otherModules.map((module) => module.key),
+        modules: otherModules,
+      });
+    }
+    return groups;
+  }, [modules]);
 
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [expandedPermissionGroups, setExpandedPermissionGroups] = useState<Record<string, boolean>>({
+    pos: true,
+    cash: true,
+    masters: true,
+  });
   const [editing, setEditing] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -345,27 +446,98 @@ export default function UsuariosAdminPage(): JSX.Element {
               </p>
             </fieldset>
 
-            <Field label="Módulos y operaciones permitidas">
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium text-text-secondary">Módulos y operaciones permitidas</legend>
               {form.role === "admin" ? (
-                <p className="text-sm text-text-muted">Admin ve todos los módulos disponibles.</p>
+                <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
+                  <p className="text-sm font-semibold text-text-primary">Acceso total</p>
+                  <p className="mt-1 text-xs text-text-muted">
+                    Admin tiene acceso a todos los módulos de las empresas asignadas. No necesita seleccionar permisos por separado.
+                  </p>
+                </div>
               ) : (
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-3">
-                  {modules.map((m) => (
-                    <label key={m.key} className="flex items-center gap-2 text-sm text-text-secondary">
-                      <input
-                        type="checkbox"
-                        checked={form.allowed_modules.includes(m.key)}
-                        onChange={() => setForm({ ...form, allowed_modules: toggle(form.allowed_modules, m.key) })}
-                      />
-                      {m.label}
-                    </label>
-                  ))}
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-border bg-surface-alt p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-semibold text-text-primary">Permisos por área</p>
+                        <p className="mt-0.5 text-xs text-text-muted">
+                          Activa solo las áreas que necesita este usuario. El tipo de usuario sigue limitando algunas operaciones.
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-semibold text-text-secondary">
+                        {form.allowed_modules.length} permisos · {permissionGroups.filter((group) => group.modules.some((module) => form.allowed_modules.includes(module.key))).length} áreas
+                      </span>
+                    </div>
+                    {form.allowed_modules.length > 0 ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Áreas con permisos activos">
+                        {permissionGroupLabels(form.allowed_modules).map((label) => (
+                          <span key={label} className="rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text-secondary">
+                            {label}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-xs font-medium text-amber-800">
+                        Sin módulos seleccionados: el usuario no tendrá acceso a las áreas protegidas por permisos.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
+                    {permissionGroups.map((group) => {
+                      const expanded = expandedPermissionGroups[group.key] ?? false;
+                      const selectedCount = group.modules.filter((module) => form.allowed_modules.includes(module.key)).length;
+                      const regionId = `permission-group-${group.key}`;
+                      return (
+                        <section key={group.key} className="overflow-hidden rounded-xl border border-border bg-surface">
+                          <button
+                            type="button"
+                            aria-expanded={expanded}
+                            aria-controls={regionId}
+                            onClick={() => setExpandedPermissionGroups((current) => ({ ...current, [group.key]: !expanded }))}
+                            className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
+                          >
+                            <span className="min-w-0">
+                              <span className="block text-sm font-semibold text-text-primary">{group.label}</span>
+                              <span className="mt-0.5 block text-xs text-text-muted">{group.description}</span>
+                            </span>
+                            <span className="shrink-0 rounded-full bg-surface-alt px-2 py-1 text-[11px] font-semibold text-text-secondary">
+                              {selectedCount}/{group.modules.length}
+                            </span>
+                          </button>
+                          <div id={regionId} hidden={!expanded} className="space-y-2 border-t border-border p-3">
+                            {group.modules.map((module: PermissionModule) => (
+                              <label key={module.key} className="flex cursor-pointer items-start gap-2 rounded-lg border border-border/70 p-2.5 text-sm text-text-secondary hover:bg-surface-alt">
+                                <input
+                                  type="checkbox"
+                                  checked={form.allowed_modules.includes(module.key)}
+                                  onChange={() => setForm({ ...form, allowed_modules: toggle(form.allowed_modules, module.key) })}
+                                  className="mt-0.5"
+                                />
+                                <span className="min-w-0">
+                                  <span className="block font-medium text-text-primary">{module.label}</span>
+                                  {MODULE_HELP[module.key] && (
+                                    <span className="mt-0.5 block text-xs text-text-muted">{MODULE_HELP[module.key]}</span>
+                                  )}
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                        </section>
+                      );
+                    })}
+                  </div>
+
+                  {(form.role === "vendedor" && form.allowed_modules.some((key) => ["erp-masters-write", "erp-anulaciones"].includes(key))) && (
+                    <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      Los permisos de edición de maestros y anulación requieren además el rol Gerencia o Admin.
+                    </p>
+                  )}
+
                 </div>
               )}
-              <p className="mt-2 text-xs text-text-muted">
-                Para facturar, habilita “POS: facturar ventas”. El historial y la reimpresión requieren también “POS: consultar ventas y comprobantes”. Caja es independiente. Para modificar productos o proveedores, habilita “Maestros: crear y editar”; ese permiso también permite consultarlos. Anular documentos requiere además el rol gerente o admin.
-              </p>
-            </Field>
+            </fieldset>
 
             {editing && (
               <Field label="Estado">
@@ -452,7 +624,22 @@ export default function UsuariosAdminPage(): JSX.Element {
                     <td className="px-2 py-3 text-text-secondary">{ROLE_LABELS[u.role]}</td>
                     <td className="px-2 py-3 text-text-secondary">{u.tenants_allowed.join(", ") || "—"}</td>
                     <td className="px-2 py-3 text-xs text-text-muted">
-                      {u.role === "admin" ? "todos" : u.allowed_modules.length ? `${u.allowed_modules.length} módulos` : "ninguno"}
+                      {u.role === "admin" ? (
+                        <span className="font-semibold text-text-secondary">Acceso total</span>
+                      ) : u.allowed_modules.length ? (
+                        <div className="space-y-1">
+                          <span className="inline-flex rounded-full bg-surface-alt px-2 py-0.5 font-semibold text-text-secondary">
+                            {u.allowed_modules.length} permisos
+                          </span>
+                          <div className="flex max-w-xs flex-wrap gap-1">
+                            {permissionGroupLabels(u.allowed_modules).map((label) => (
+                              <span key={label} className="rounded-full border border-border px-1.5 py-0.5 text-[10px]">
+                                {label}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      ) : "Sin permisos asignados"}
                     </td>
                     <td className="px-2 py-3">
                       <span
