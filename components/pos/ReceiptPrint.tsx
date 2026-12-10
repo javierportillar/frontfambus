@@ -44,15 +44,7 @@ const _receiptDate = new Intl.DateTimeFormat("es-CO", {
   timeZone: RECEIPT_TIME_ZONE,
 });
 
-const _receiptTime = new Intl.DateTimeFormat("es-CO", {
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-  timeZone: RECEIPT_TIME_ZONE,
-});
-
-const _receiptPrintTime = new Intl.DateTimeFormat("en-US", {
+const _receiptTime = new Intl.DateTimeFormat("en-US", {
   hour: "numeric",
   minute: "2-digit",
   hourCycle: "h12",
@@ -79,16 +71,10 @@ function formatDate(iso: string): string {
   return _receiptDate.format(date);
 }
 
-function formatTime(iso: string): string {
+function formatTime12h(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
   return _receiptTime.format(date);
-}
-
-function formatPrintTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return _receiptPrintTime.format(date);
 }
 
 /**
@@ -165,9 +151,9 @@ export function ReceiptPrint({
   // Se prefiere el timestamp del servidor si está disponible.
   const expedIso = sale.serverCreatedAt ?? sale.createdAt;
   const expedDate = formatDate(expedIso);
-  const expedTime = formatTime(expedIso);
+  const expedTime = formatTime12h(expedIso);
   const prinDate = formatDate(printedAt.toISOString());
-  const prinTime = formatPrintTime(printedAt.toISOString());
+  const prinTime = formatTime12h(printedAt.toISOString());
 
   // El Total grande sale de los totales autoritativos del servidor.
   const serverTotal = sale.serverTotals?.totfven;

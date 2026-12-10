@@ -75,6 +75,7 @@ export default function AuthenticatedLayout({
         if (cancelled) return;
         hydrateSession({
           username: me.username,
+          displayName: me.display_name || me.username,
           role: me.role,
           tenantsAllowed: me.tenants_allowed,
           currentTenant: me.current_tenant || currentTenant,
