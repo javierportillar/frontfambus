@@ -193,6 +193,8 @@ export interface BankDiagnosticoCorrida {
   pasos?: BankDiagnosticoPaso[];
   movimientos_leidos?: number;
   paginas_leidas?: number;
+  /** Trazas de reintentos internos del worker en el mismo job antes del resultado final. */
+  intentos_previos?: BankDiagnosticoCorrida[];
 }
 
 export interface BankDiagnosticoResumenPaso {

@@ -135,7 +135,9 @@ export function BankVerifyModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       role="presentation"
-      onClick={onClose}
+      onClick={() => {
+        if (!corriendo) onClose();
+      }}
     >
       <div
         role="dialog"
@@ -201,7 +203,10 @@ export function BankVerifyModal({
                 </button>
               )}
             </div>
-            <BankDiagnosticoPanel diagnostico={sesion.diagnostico} />
+            <BankDiagnosticoPanel
+              diagnostico={sesion.diagnostico}
+              falloPrevio={sesion.ultimoFallo}
+            />
           </div>
         )}
 
@@ -427,6 +432,7 @@ export function BankVerifyModal({
           <div className="border-t border-border/60 pt-1">
             <BankDiagnosticoPanel
               diagnostico={sesion?.diagnostico}
+              falloPrevio={sesion?.ultimoFallo}
               label="🔍 Ver diagnóstico técnico e historial del PC"
             />
           </div>

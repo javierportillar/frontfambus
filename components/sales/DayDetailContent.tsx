@@ -683,11 +683,13 @@ export function InvoiceCard({
                 : sesionVerificacion?.estado === "en_cola" ||
                     (posicionEnCola ?? 0) > 1
                   ? `En cola (${posicionEnCola ?? 2}) — arranca cuando termine la anterior`
-                  : pagoConfirmado
-                    ? "Ya verificado. Podés volver a consultar el banco."
-                    : yaConsultada
-                      ? `Se consultó el banco y no había pago ese día${duracionSinCoincidencia ? ` (⏱️ ${duracionSinCoincidencia})` : ""}.`
-                      : "¿El pago entró a la cuenta? Se consulta el día de la venta."}
+                  : sesionVerificacion?.estado === "fallido"
+                    ? `✕ ${sesionVerificacion.error ?? "La verificación falló."}${sesionVerificacion.duracionSegundos ? ` (⏱️ ${formatoDuracionVerificacion(sesionVerificacion.duracionSegundos)})` : ""}`
+                    : pagoConfirmado
+                      ? "Ya verificado. Podés volver a consultar el banco."
+                      : yaConsultada
+                        ? `Se consultó el banco y no había pago ese día${duracionSinCoincidencia ? ` (⏱️ ${duracionSinCoincidencia})` : ""}.`
+                        : "¿El pago entró a la cuenta? Se consulta el día de la venta."}
             </span>
             {tienePagoMixto && valorVerificar !== invoice.total && (
               <p className="text-[10px] font-semibold text-primary">
@@ -698,15 +700,21 @@ export function InvoiceCard({
           <button
             type="button"
             onClick={() => onVerify?.(invoice)}
-            className="shrink-0 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-bold text-primary hover:bg-primary/20"
+            className={`shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+              sesionVerificacion?.estado === "fallido"
+                ? "border-rose-500/40 bg-rose-500/10 text-rose-800 hover:bg-rose-500/20"
+                : "border-primary/40 bg-primary/10 text-primary hover:bg-primary/20"
+            }`}
           >
             {sesionVerificacion?.estado === "consultando"
               ? "Consultando…"
-              : pagoConfirmado
-                ? "Verificar de nuevo"
-                : tienePagoMixto && valorVerificar !== invoice.total
-                  ? `Verificar transferencia (${formatMoneyFull(valorVerificar)})`
-                  : "Verificar pago"}
+              : sesionVerificacion?.estado === "fallido"
+                ? "Reintentar verificación"
+                : pagoConfirmado
+                  ? "Verificar de nuevo"
+                  : tienePagoMixto && valorVerificar !== invoice.total
+                    ? `Verificar transferencia (${formatMoneyFull(valorVerificar)})`
+                    : "Verificar pago"}
           </button>
         </div>
       )}

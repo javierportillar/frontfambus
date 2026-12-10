@@ -59,6 +59,12 @@ export type EstadoSesion = {
   candidatos?: BankCandidato[];
   /** Traza técnica del scraper del PC local (sin secretos). */
   diagnostico?: BankDiagnosticoCorrida;
+  /** Fallo anterior antes de un reintento manual, para que no desaparezca al reintentar. */
+  ultimoFallo?: {
+    error: string;
+    duracionSegundos?: number;
+    diagnostico?: BankDiagnosticoCorrida;
+  } | null;
 };
 
 export interface ColaVerificacion {
@@ -163,6 +169,8 @@ export function useColaVerificacion(
           estado: "fallido",
           jobId: ses?.jobId ?? null,
           duracionSegundos: duracion,
+          diagnostico: ses?.diagnostico,
+          ultimoFallo: ses?.ultimoFallo,
           error:
             mensajeDeErrorDeVerificacion(pollError) ??
             "Se perdió la conexión con el nodo verificador.",
@@ -262,6 +270,7 @@ export function useColaVerificacion(
         diagnostico:
           resultadoDelJob(jobActual)?.diagnostico ??
           prev[activa.clave]?.diagnostico,
+        ultimoFallo: prev[activa.clave]?.ultimoFallo ?? null,
       },
     }));
     if (
@@ -286,6 +295,14 @@ export function useColaVerificacion(
       ) {
         return prev;
       }
+      const ultimoFallo =
+        existente?.estado === "fallido"
+          ? {
+              error: existente.error ?? "La verificación anterior falló.",
+              duracionSegundos: existente.duracionSegundos,
+              diagnostico: existente.diagnostico,
+            }
+          : (existente?.ultimoFallo ?? null);
       return {
         ...prev,
         [pedido.clave]: {
@@ -294,6 +311,7 @@ export function useColaVerificacion(
           error: undefined,
           iniciadoAt: undefined,
           duracionSegundos: undefined,
+          ultimoFallo,
         },
       };
     });

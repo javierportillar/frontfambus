@@ -162,4 +162,27 @@ describe("InvoiceCard · verificación guardada", () => {
     expect(chip.textContent).toContain("⏱️ 29 s");
     expect(screen.getByTestId("venta-verificada-duracion").textContent).toContain("29 s");
   });
+
+  it("mantiene visible el error en la tarjeta cuando la verificación falló y se cerró el modal", () => {
+    render(
+      <InvoiceCard
+        invoice={factura()}
+        fechaDia={isoDeHace(0)}
+        onVerify={vi.fn()}
+        sesionVerificacion={{
+          estado: "fallido",
+          jobId: "job-fail",
+          duracionSegundos: 62,
+          error: "El portal de Bancolombia no respondió a tiempo.",
+        }}
+      />,
+    );
+    expandir();
+    expect(
+      screen.getByText(/El portal de Bancolombia no respondió a tiempo/i),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("button", { name: /reintentar verificación/i }),
+    ).toBeDefined();
+  });
 });

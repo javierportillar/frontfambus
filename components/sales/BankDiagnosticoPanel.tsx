@@ -10,6 +10,12 @@ import {
 export interface BankDiagnosticoPanelProps {
   /** Traza estructural de la corrida actual del job (si el nodo la adjuntó). */
   diagnostico?: BankDiagnosticoCorrida | null;
+  /** Fallo previo del reintento manual en la misma sesión (si existió). */
+  falloPrevio?: {
+    error: string;
+    duracionSegundos?: number;
+    diagnostico?: BankDiagnosticoCorrida;
+  } | null;
   /** Etiqueta del botón que despliega el panel. */
   label?: string;
 }
@@ -110,6 +116,7 @@ function CorridaCard({ corrida }: { corrida: BankDiagnosticoCorrida }): JSX.Elem
  */
 export function BankDiagnosticoPanel({
   diagnostico,
+  falloPrevio,
   label = "🔍 Ver diagnóstico técnico del PC",
 }: BankDiagnosticoPanelProps): JSX.Element {
   const [abierto, setAbierto] = useState(false);
@@ -134,6 +141,8 @@ export function BankDiagnosticoPanel({
     }
   }
 
+  const intentosPrevios = diagnostico?.intentos_previos ?? [];
+
   return (
     <div className="pt-1">
       <button
@@ -141,7 +150,7 @@ export function BankDiagnosticoPanel({
         onClick={() => {
           const siguiente = !abierto;
           setAbierto(siguiente);
-          if (siguiente && !diagnostico && !historial && !cargandoHistorial) {
+          if (siguiente && !historial && !cargandoHistorial) {
             void cargarHistorial();
           }
         }}
@@ -176,6 +185,31 @@ export function BankDiagnosticoPanel({
             <p className="text-[11px] text-text-muted">
               Este intento no incluyó traza individual (revisa el historial reciente del PC abajo).
             </p>
+          )}
+
+          {intentosPrevios.length > 0 && (
+            <div className="space-y-1.5 border-t border-border/70 pt-2">
+              <p className="text-[11px] font-semibold text-amber-800">
+                Reintentos automáticos previos en esta consulta ({intentosPrevios.length}):
+              </p>
+              {intentosPrevios.map((prev, idx) => (
+                <CorridaCard
+                  key={`prev-${prev.job_id ?? "run"}-${prev.iniciado_en ?? idx}`}
+                  corrida={prev}
+                />
+              ))}
+            </div>
+          )}
+
+          {falloPrevio && (
+            <div className="space-y-1.5 border-t border-border/70 pt-2">
+              <p className="text-[11px] font-semibold text-rose-800">
+                Intento anterior fallido antes de reintentar: {falloPrevio.error}
+              </p>
+              {falloPrevio.diagnostico && (
+                <CorridaCard corrida={falloPrevio.diagnostico} />
+              )}
+            </div>
           )}
 
           {errorHistorial && (

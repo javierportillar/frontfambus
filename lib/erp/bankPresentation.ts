@@ -90,6 +90,7 @@ export const LABELS_POR_PASO: Record<string, string> = {
   movimientos_recientes: "Verificando en movimientos recientes…",
   buscando_el_pago: "Buscando coincidencia del pago…",
   esperando_turno: "Esperando turno seguro del banco…",
+  reintentando_portal: "El portal tardó en responder; reintentando automáticamente…",
   listo: "Listo",
 };
 

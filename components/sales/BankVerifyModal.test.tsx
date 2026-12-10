@@ -170,4 +170,80 @@ describe("BankVerifyModal", () => {
     expect(screen.getByTestId("bank-verify-duracion").textContent).toContain("7 s");
     expect(screen.getByRole("button", { name: /verificar de nuevo/i })).toBeDefined();
   });
+
+  it("muestra intentos_previos y falloPrevio dentro del diagnóstico incluso tras resolver y no cierra al clic fuera mientras corre", () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <BankVerifyModal
+        open={true}
+        onClose={onClose}
+        valor={9800}
+        fecha="2026-12-09"
+        referencia="FVP-4805"
+        posicion={1}
+        total={1}
+        onVerificar={vi.fn()}
+        sesion={{
+          estado: "consultando",
+          jobId: "job-1",
+          paso: "reintentando_portal",
+          pct: 15,
+        }}
+      />,
+    );
+
+    const modalOverlay = screen.getByTestId("bank-verify-modal").parentElement!;
+    fireEvent.click(modalOverlay);
+    expect(onClose).not.toHaveBeenCalled();
+
+    rerender(
+      <BankVerifyModal
+        open={true}
+        onClose={onClose}
+        valor={9800}
+        fecha="2026-12-09"
+        referencia="FVP-4805"
+        posicion={null}
+        total={0}
+        onVerificar={vi.fn()}
+        sesion={{
+          estado: "resuelto",
+          jobId: "job-1",
+          duracionSegundos: 124,
+          candidato: {
+            id: "c1",
+            valor: "9800.00",
+            pagadorNombre: "LAURA CAMILA MONCAYO M",
+            referencia: "0092055984",
+            fecha: "2026-12-09",
+          },
+          diagnostico: {
+            estado: "ok",
+            paso_final: "movimientos_leidos",
+            duracion_total_ms: 29765,
+            intentos_previos: [
+              {
+                estado: "reintentado",
+                paso_final: "enviar_login",
+                duracion_total_ms: 59000,
+                error_codigo: "portal_no_disponible",
+                error_detalle: "Timeout 30000ms",
+              },
+            ],
+          },
+          ultimoFallo: {
+            error: "El portal de Bancolombia no respondió a tiempo.",
+            duracionSegundos: 61,
+          },
+        }}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("bank-diagnostico-toggle"));
+    const panel = screen.getByTestId("bank-diagnostico-panel");
+    expect(panel.textContent).toContain("Reintentos automáticos previos en esta consulta (1)");
+    expect(panel.textContent).toContain("enviar_login");
+    expect(panel.textContent).toContain("portal_no_disponible");
+    expect(panel.textContent).toContain("Intento anterior fallido antes de reintentar");
+  });
 });

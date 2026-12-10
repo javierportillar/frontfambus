@@ -11,6 +11,7 @@ import {
   resultadoDelJob,
   mensajeDeErrorDeVerificacion,
   type BankCandidato,
+  type BankDiagnosticoCorrida,
 } from "@/lib/erp/bank";
 import {
   formatSpanishDayMonth,
@@ -113,6 +114,13 @@ export function PaymentModal({
   const [bankVerifyStartedAt, setBankVerifyStartedAt] = useState<number | null>(null);
   const [bankElapsedSeconds, setBankElapsedSeconds] = useState(0);
   const [bankDurationSeconds, setBankDurationSeconds] = useState<number | null>(null);
+  const [lastBankDiagnostico, setLastBankDiagnostico] =
+    useState<BankDiagnosticoCorrida | null>(null);
+  const [lastBankFalloPrevio, setLastBankFalloPrevio] = useState<{
+    error: string;
+    duracionSegundos?: number;
+    diagnostico?: BankDiagnosticoCorrida;
+  } | null>(null);
   const bankTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const customerDirtyRef = useRef(false);
   const appliedCandidateRef = useRef<string | null>(null);
@@ -158,6 +166,8 @@ export function PaymentModal({
       setBankVerifyStartedAt(null);
       setBankElapsedSeconds(0);
       setBankDurationSeconds(null);
+      setLastBankDiagnostico(null);
+      setLastBankFalloPrevio(null);
       customerDirtyRef.current = false;
       appliedCandidateRef.current = null;
       setSplitPayments([]);
@@ -247,11 +257,14 @@ export function PaymentModal({
     if (!bankJobId || !bankJobError) return;
     const mensaje = mensajeDeErrorDeVerificacion(bankJobError);
     if (!mensaje) return;
+    if (bankResult?.diagnostico) {
+      setLastBankDiagnostico(bankResult.diagnostico);
+    }
     setBankStartError(mensaje);
     setIsVerifyingBank(false);
     clearBankTimeout();
     setBankJobId(null);
-  }, [bankJobId, bankJobError]);
+  }, [bankJobId, bankJobError, bankResult?.diagnostico]);
 
   // El job avanza en segundo plano: traducimos su estado a la pantalla.
   useEffect(() => {
@@ -267,6 +280,10 @@ export function PaymentModal({
     if (esEstadoFinal(activeBankJob.estado)) {
       clearBankTimeout();
       setIsVerifyingBank(false);
+      const diag = resultadoDelJob(activeBankJob)?.diagnostico;
+      if (diag) {
+        setLastBankDiagnostico(diag);
+      }
       if (typeof activeBankJob.duracion_segundos === "number") {
         setBankDurationSeconds(activeBankJob.duracion_segundos);
       } else if (bankVerifyStartedAt) {
@@ -316,6 +333,13 @@ export function PaymentModal({
   }, [activeBankJob?.estado, activeBankJob?.job_id, bankResult?.candidatos, totals.total, verifyingAmount]);
 
   async function handleVerificarTransferencia(montoManual?: number): Promise<void> {
+    if (bankTerminalError || bankStartError) {
+      setLastBankFalloPrevio({
+        error: bankTerminalError ?? bankStartError ?? "La verificación anterior falló.",
+        duracionSegundos: bankDurationSeconds ?? undefined,
+        diagnostico: bankResult?.diagnostico ?? lastBankDiagnostico ?? undefined,
+      });
+    }
     clearBankTimeout();
     setBankJobId(null);
     setBankCandidateList(null);
@@ -1323,6 +1347,10 @@ export function PaymentModal({
                     >
                       Reintentar
                     </button>
+                    <BankDiagnosticoPanel
+                      diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
+                      falloPrevio={lastBankFalloPrevio}
+                    />
                   </div>
                 )}
 
@@ -1455,7 +1483,10 @@ export function PaymentModal({
                     >
                       Reintentar
                     </button>
-                    <BankDiagnosticoPanel diagnostico={bankResult?.diagnostico} />
+                    <BankDiagnosticoPanel
+                      diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
+                      falloPrevio={lastBankFalloPrevio}
+                    />
                   </div>
                 )}
 
@@ -1494,6 +1525,14 @@ export function PaymentModal({
                         <span> · {formatSpanishLongDate(resolvedCandidate.fecha)}</span>
                       )}
                     </div>
+                    {((bankResult?.diagnostico?.intentos_previos?.length ?? 0) > 0 ||
+                      lastBankFalloPrevio !== null) && (
+                      <BankDiagnosticoPanel
+                        diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
+                        falloPrevio={lastBankFalloPrevio}
+                        label="🔍 Ver diagnóstico técnico e historial del PC"
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -1725,6 +1764,10 @@ export function PaymentModal({
                     >
                       Reintentar
                     </button>
+                    <BankDiagnosticoPanel
+                      diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
+                      falloPrevio={lastBankFalloPrevio}
+                    />
                   </div>
                 )}
 
@@ -1851,7 +1894,10 @@ export function PaymentModal({
                     >
                       Reintentar
                     </button>
-                    <BankDiagnosticoPanel diagnostico={bankResult?.diagnostico} />
+                    <BankDiagnosticoPanel
+                      diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
+                      falloPrevio={lastBankFalloPrevio}
+                    />
                   </div>
                 )}
 
@@ -1939,6 +1985,14 @@ export function PaymentModal({
                       <p className="text-[11px] font-medium text-emerald-800/80">
                         {reviewedNote}
                       </p>
+                    )}
+                    {((bankResult?.diagnostico?.intentos_previos?.length ?? 0) > 0 ||
+                      lastBankFalloPrevio !== null) && (
+                      <BankDiagnosticoPanel
+                        diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
+                        falloPrevio={lastBankFalloPrevio}
+                        label="🔍 Ver diagnóstico técnico e historial del PC"
+                      />
                     )}
                   </div>
                 )}
