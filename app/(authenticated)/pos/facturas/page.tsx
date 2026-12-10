@@ -5,14 +5,18 @@ import Link from "next/link";
 import {
   listarComprobantesFoto,
   listarVentasPOS,
+  ventaPosToSalePayload,
   type VentaPOS,
 } from "@/lib/api/pos";
 import { listarVentasVerificadas, type VentaVerificada } from "@/lib/erp/bank";
+import { useAuthStore } from "@/lib/auth/store";
+import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
 import {
   ComprobanteFotoModal,
   type ComprobanteFotoTarget,
 } from "@/components/sales/ComprobanteFotoModal";
 import { formatMoneyFull } from "@/lib/format/currency";
+import type { SalePayload } from "@/lib/pos/types";
 
 function hoyISO(): string {
   const ahora = new Date();
@@ -30,11 +34,19 @@ function hoyISO(): string {
  * contra el banco (el mismo dato que estampa la tarjeta del día).
  */
 export default function PosFacturasPage(): JSX.Element {
+  const currentTenant = useAuthStore((s) => s.currentTenant);
+  return currentTenant
+    ? <PosFacturas key={currentTenant} tenant={currentTenant} />
+    : <p role="status">Selecciona un negocio para consultar sus facturas.</p>;
+}
+
+function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
   const [fecha, setFecha] = useState(hoyISO());
   const [ventas, setVentas] = useState<VentaPOS[]>([]);
   const [verificadas, setVerificadas] = useState<Map<string, VentaVerificada>>(new Map());
   const [fotosSet, setFotosSet] = useState<Set<string>>(new Set());
   const [fotoModalTarget, setFotoModalTarget] = useState<ComprobanteFotoTarget | null>(null);
+  const [reprintSale, setReprintSale] = useState<SalePayload | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null);
@@ -167,23 +179,34 @@ export default function PosFacturasPage(): JSX.Element {
 
                 {expandida && (
                   <div className="space-y-3 border-t border-border px-4 py-3 text-xs">
-                    <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-                      <div>
-                        <span className="text-text-muted">Cajero:</span>{" "}
-                        <strong>{venta.cajero}</strong>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="grid flex-1 grid-cols-2 gap-2 md:grid-cols-4">
+                        <div>
+                          <span className="text-text-muted">Cajero:</span>{" "}
+                          <strong>{venta.cajero}</strong>
+                        </div>
+                        <div>
+                          <span className="text-text-muted">Caja:</span>{" "}
+                          <strong>{venta.caja}</strong>
+                        </div>
+                        <div>
+                          <span className="text-text-muted">NIT:</span>{" "}
+                          <strong className="font-mono">{venta.nitter}</strong>
+                        </div>
+                        <div>
+                          <span className="text-text-muted">Bodega:</span>{" "}
+                          <strong className="font-mono">{venta.lineas[0]?.codbod ?? "—"}</strong>
+                        </div>
                       </div>
-                      <div>
-                        <span className="text-text-muted">Caja:</span>{" "}
-                        <strong>{venta.caja}</strong>
-                      </div>
-                      <div>
-                        <span className="text-text-muted">NIT:</span>{" "}
-                        <strong className="font-mono">{venta.nitter}</strong>
-                      </div>
-                      <div>
-                        <span className="text-text-muted">Bodega:</span>{" "}
-                        <strong className="font-mono">{venta.lineas[0]?.codbod ?? "—"}</strong>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReprintSale(ventaPosToSalePayload(venta, tenant))
+                        }
+                        className="shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-fg shadow-xs hover:bg-primary-dark"
+                      >
+                        🖨️ Imprimir tirilla
+                      </button>
                     </div>
 
                     {pagoVerificado && (
@@ -264,6 +287,15 @@ export default function PosFacturasPage(): JSX.Element {
         target={fotoModalTarget}
         onClose={() => setFotoModalTarget(null)}
       />
+
+      {reprintSale && (
+        <ReceiptPrint
+          sale={reprintSale}
+          tenant={reprintSale.tenant}
+          cashier={reprintSale.cashier}
+          onClose={() => setReprintSale(null)}
+        />
+      )}
     </div>
   );
 }

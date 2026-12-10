@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { describe, it, expect } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
 import { ReceiptPrint } from "./ReceiptPrint";
 import type { SalePayload } from "@/lib/pos/types";
 
@@ -214,5 +214,20 @@ describe("ReceiptPrint SgHermes parity", () => {
     expect(screen.queryByText("LIZETH STEPHANIA PORTILLO ROSERO")).toBeNull();
     expect(screen.queryByText("MAS VITAL MARKET")).toBeNull();
     expect(screen.getByRole("button", { name: /Imprimir Ticket/ })).toBeDisabled();
+  });
+
+  it("does not close a real receipt on accidental backdrop click (only in preview mode)", () => {
+    const onCloseReal = vi.fn();
+    render(<ReceiptPrint sale={baseSale} tenant={baseSale.tenant} onClose={onCloseReal} />);
+    fireEvent.click(screen.getByRole("dialog"));
+    expect(onCloseReal).not.toHaveBeenCalled();
+
+    const onClosePreview = vi.fn();
+    render(
+      <ReceiptPrint sale={baseSale} tenant={baseSale.tenant} preview onClose={onClosePreview} />,
+    );
+    const dialogs = screen.getAllByRole("dialog");
+    fireEvent.click(dialogs[1]!);
+    expect(onClosePreview).toHaveBeenCalledTimes(1);
   });
 });

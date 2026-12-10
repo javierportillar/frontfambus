@@ -7,8 +7,11 @@ import { get, set } from "idb-keyval";
 import { apiFetch, apiFetchJson } from "./client";
 import { generateRequestId } from "@/lib/erp/idempotency";
 import type {
+  CartItem,
   CashMovement,
   CashSession,
+  PaymentEntry,
+  PaymentMethod,
   POSProduct,
   SalePayload,
   ServerSaleTotals,
@@ -679,6 +682,126 @@ export async function listarVentasPOS(fecha: string): Promise<VentaPOS[]> {
     ? (data as { ventas: VentaPOS[] }).ventas
     : [];
   return ventas;
+}
+
+const CODPAG_TO_METHOD: Record<string, PaymentMethod> = {
+  F01: "EFECTIVO",
+  "01": "EFECTIVO",
+  F03: "DATAFONO",
+  "03": "DATAFONO",
+  F07: "TRANSFERENCIA",
+  "07": "TRANSFERENCIA",
+  F10: "CREDITO",
+  "10": "CREDITO",
+};
+
+/**
+ * Reconstruye un `SalePayload` desde una venta persistida (`VentaPOS`) para
+ * poder reabrir e imprimir la tirilla en cualquier momento desde /pos/facturas.
+ */
+export function ventaPosToSalePayload(venta: VentaPOS, tenant: string): SalePayload {
+  const totalNum = Number(venta.total) || 0;
+  const items: CartItem[] = venta.lineas.map((l) => {
+    const qty = Number(l.candet) || 0;
+    const unit = Number(l.valuni) || 0;
+    const lineTotal = Number(l.totdet) || 0;
+    return {
+      id: `${venta.numfven}-${l.numite}`,
+      product: {
+        sku: l.codprod,
+        name: l.nomdet,
+        price: unit,
+        unit: l.codmed || "UNIDAD",
+      },
+      candet: qty,
+      valuni: unit,
+      discountPct: 0,
+      dctpes: 0,
+      vatPct: 0,
+      ivapes: 0,
+      ipoPct: 0,
+      ipopes: 0,
+      totdet: lineTotal,
+    };
+  });
+
+  const itemCount = items.reduce((acc, it) => acc + it.candet, 0);
+  const payments: PaymentEntry[] =
+    venta.pagos.length > 0
+      ? venta.pagos.map((p, idx) => {
+          const code = (p.codpag || "").trim().toUpperCase();
+          return {
+            id: `${venta.numfven}-pago-${idx}`,
+            method: CODPAG_TO_METHOD[code] ?? ((code || "EFECTIVO") as PaymentMethod),
+            amount: Number(p.valpag) || 0,
+          };
+        })
+      : [
+          {
+            id: `${venta.numfven}-pago-0`,
+            method:
+              CODPAG_TO_METHOD[(venta.formapago || "").trim().toUpperCase()] ??
+              "EFECTIVO",
+            amount: totalNum,
+          },
+        ];
+
+  const horaNorm =
+    venta.hora && /^\d{2}:\d{2}$/.test(venta.hora.trim())
+      ? `${venta.hora.trim()}:00`
+      : venta.hora?.trim() ?? "";
+  const candidateIso =
+    venta.fecha && horaNorm
+      ? `${venta.fecha}T${horaNorm}-05:00`
+      : venta.fecha
+        ? `${venta.fecha}T12:00:00-05:00`
+        : new Date().toISOString();
+  const safeIso = Number.isNaN(new Date(candidateIso).getTime())
+    ? new Date().toISOString()
+    : candidateIso;
+
+  const prefven = (venta.prefijo || "").trim() || "FVP";
+
+  return {
+    id: `${venta.codclase}-${venta.numfven}`,
+    documentType: "POS_TICKET",
+    documentNumber: venta.documento || `${prefven} ${venta.numfven.padStart(4, "0")}`,
+    numfven: venta.numfven,
+    prefven,
+    provisional: false,
+    codcaj: venta.caja?.trim() || undefined,
+    serverCreatedAt: safeIso,
+    customer: {
+      id: venta.nitter || "222222222",
+      name: venta.cliente || "Consumidor Final",
+      nit: venta.nitter || "222222222",
+    },
+    items,
+    totals: {
+      subtotal: totalNum,
+      totalDiscount: 0,
+      netSubtotal: totalNum,
+      totalVat: 0,
+      totalIpo: 0,
+      total: totalNum,
+      itemCount,
+      lineCount: items.length,
+    },
+    serverTotals: {
+      subfven: totalNum,
+      totdct: 0,
+      totiva: 0,
+      totipo: 0,
+      totfven: totalNum,
+    },
+    payments,
+    cashReceived: totalNum,
+    changeGiven: 0,
+    cashier: venta.cajero || "Cajero",
+    tenant,
+    createdAt: safeIso,
+    status: "COMPLETED",
+  };
 }
 
 export interface ComprobanteFotoRef {

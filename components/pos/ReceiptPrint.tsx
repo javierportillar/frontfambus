@@ -183,33 +183,58 @@ export function ReceiptPrint({
 
   return (
     <>
-      {/* Estilos dedicados para impresión térmica en rollo continuo */}
+      {/* Estilos dedicados para impresión térmica en rollo continuo (1 sola hoja) */}
       <style jsx global>{`
         @media print {
-          /* Ocultar toda la interfaz web general */
-          body * {
-            visibility: hidden !important;
+          html,
+          body {
+            height: auto !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            overflow: visible !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            background: #ffffff !important;
           }
 
-          /* Mostrar exclusivamente el contenedor térmico */
-          #thermal-receipt-container,
-          #thermal-receipt-container * {
-            visibility: visible !important;
+          /* Oculta y colapsa todo el resto de la app para no generar hojas vacías */
+          body *:not(:has(#thermal-receipt-container)):not(#thermal-receipt-container):not(#thermal-receipt-container *) {
+            display: none !important;
+          }
+
+          /* Neutraliza overlays, flexbox y max-height de los contenedores del modal */
+          body *:has(#thermal-receipt-container) {
+            position: static !important;
+            display: block !important;
+            width: auto !important;
+            height: auto !important;
+            min-height: 0 !important;
+            max-height: none !important;
+            overflow: visible !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+            background: transparent !important;
+            backdrop-filter: none !important;
           }
 
           #thermal-receipt-container {
-            position: absolute !important;
-            left: 0 !important;
-            top: 0 !important;
-            width: ${paperWidth === "80mm" ? "76mm" : "54mm"} !important;
-            max-width: ${paperWidth === "80mm" ? "76mm" : "54mm"} !important;
+            position: static !important;
+            width: ${paperWidth === "80mm" ? "72mm" : "48mm"} !important;
+            max-width: ${paperWidth === "80mm" ? "72mm" : "48mm"} !important;
             margin: 0 !important;
-            padding: 2mm 3mm !important;
+            padding: 1.5mm 2mm !important;
+            border: none !important;
+            box-shadow: none !important;
+            border-radius: 0 !important;
             font-family: Arial, "Arial CE", sans-serif !important;
             color: #000000 !important;
             background: #ffffff !important;
             line-height: 1.25 !important;
-            font-size: ${paperWidth === "80mm" ? "10pt" : "9pt"} !important;
+            font-size: ${paperWidth === "80mm" ? "9.5pt" : "8.5pt"} !important;
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
           }
 
           /* En modo previsualización, Ctrl+P produce una hoja EN BLANCO: no se
@@ -219,7 +244,7 @@ export function ReceiptPrint({
           }
 
           @page {
-            size: ${paperWidth === "80mm" ? "80mm auto" : "58mm auto"};
+            size: auto;
             margin: 0;
           }
 
@@ -236,7 +261,7 @@ export function ReceiptPrint({
         aria-modal="true"
         aria-label="Comprobante de venta para impresión"
         onClick={(e) => {
-          if (e.target === e.currentTarget) onClose?.();
+          if (isPreview && e.target === e.currentTarget) onClose?.();
         }}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-150"
       >

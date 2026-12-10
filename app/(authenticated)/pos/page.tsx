@@ -45,6 +45,7 @@ export default function POSPage(): JSX.Element {
   const setSession = usePOSStore((s) => s.setSession);
   const lastSale = usePOSStore((s) => s.lastSale);
   const isReceiptOpen = usePOSStore((s) => s.isReceiptOpen);
+  const openReceipt = usePOSStore((s) => s.openReceipt);
   const closeReceipt = usePOSStore((s) => s.closeReceipt);
   const customer = usePOSStore((s) => s.customer);
   const documentType = usePOSStore((s) => s.documentType);
@@ -312,6 +313,16 @@ export default function POSPage(): JSX.Element {
 
           {/* Acciones y Badges de la derecha */}
           <div className="flex items-center gap-2">
+            {lastSale && lastSale.tenant === currentTenant && (
+              <button
+                type="button"
+                onClick={openReceipt}
+                className="rounded-xl border border-primary/50 bg-primary/15 px-3 py-1.5 text-xs font-bold text-primary-fg hover:bg-primary/25"
+                title="Reabrir el último recibo para imprimir"
+              >
+                🖨️ Último recibo
+              </button>
+            )}
             <Link
               href="/pos/facturas"
               className="rounded-xl border border-surface-dark-alt bg-surface-dark-alt px-3 py-1.5 text-xs font-bold text-text-inverse hover:border-primary hover:text-primary"

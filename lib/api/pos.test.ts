@@ -4,6 +4,7 @@ import {
   getPendingSales,
   submitSale,
   syncPendingSale,
+  ventaPosToSalePayload,
 } from "@/lib/api/pos";
 import { apiFetch } from "@/lib/api/client";
 import type { SalePayload } from "@/lib/pos/types";
@@ -184,5 +185,49 @@ describe("cola de pendientes · acciones por venta", () => {
 
     expect(apiFetch).not.toHaveBeenCalled();
     expect(await getPendingSales()).toEqual([]);
+  });
+
+  it("reconstruye un SalePayload imprimible desde VentaPOS", () => {
+    const payload = ventaPosToSalePayload(
+      {
+        numfven: "4805",
+        codclase: "FVP",
+        prefijo: "FVP",
+        documento: "FVP-4805",
+        fecha: "2026-12-10",
+        hora: "10:35:00",
+        cliente: "Consumidor Final",
+        nitter: "222222222",
+        vendedor: "admin",
+        caja: "C1",
+        formapago: "F07",
+        total: "9800",
+        estado: "A",
+        cajero: "admin",
+        anulada: false,
+        lineas: [
+          {
+            numite: 1,
+            codprod: "OLAM041",
+            nomdet: "GRANOLA TRADICIONAL",
+            candet: "1",
+            valuni: "9800",
+            totdet: "9800",
+            codbod: "B1",
+            codmed: "UND",
+          },
+        ],
+        pagos: [{ codpag: "F07", valpag: "9800", estado: "A" }],
+      },
+      "masvital",
+    );
+
+    expect(payload.numfven).toBe("4805");
+    expect(payload.prefven).toBe("FVP");
+    expect(payload.codcaj).toBe("C1");
+    expect(payload.provisional).toBe(false);
+    expect(payload.payments[0]?.method).toBe("TRANSFERENCIA");
+    expect(payload.serverTotals?.totfven).toBe(9800);
+    expect(payload.tenant).toBe("masvital");
   });
 });
