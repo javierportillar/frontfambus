@@ -53,6 +53,10 @@ export default function POSPage(): JSX.Element {
   const setDocumentType = usePOSStore((s) => s.setDocumentType);
   const getTotals = usePOSStore((s) => s.getTotals);
 
+  useEffect(() => {
+    if (cart.length > 0) setActiveTabMobile("CARRITO");
+  }, [cart]);
+
   const totals = getTotals();
 
   // Productos para el catálogo rápido táctil
@@ -65,7 +69,7 @@ export default function POSPage(): JSX.Element {
   const [panelAbierto, setPanelAbierto] = useState(false);
   // Búsqueda en servidor (la lista local viene limitada a 200 productos).
   const [resultadosBusqueda, setResultadosBusqueda] = useState<POSProduct[] | null>(null);
-  const [activeTabMobile, setActiveTabMobile] = useState<"CATALOGO" | "CARRITO">("CATALOGO");
+  const [activeTabMobile, setActiveTabMobile] = useState<"CATALOGO" | "CARRITO">("CARRITO");
   const quickSearchInputRef = useRef<HTMLInputElement>(null);
   const isSubmittingQuickSearchRef = useRef(false);
   // Borrador de factura para la previsualización antes de cobrar (view-only).
@@ -149,17 +153,18 @@ export default function POSPage(): JSX.Element {
     });
   }, [quickProducts, resultadosBusqueda, selectedCategory, quickSearchInput]);
 
-  function limpiarBuscadorRapido(): void {
+  function limpiarBuscadorRapido(focusInput = true): void {
     setQuickSearchInput("");
     setResultadosBusqueda(null);
-    quickSearchInputRef.current?.focus();
+    if (focusInput) quickSearchInputRef.current?.focus();
   }
 
   function handleProductCardClick(product: POSProduct): void {
     addItem(product, 1);
+    setActiveTabMobile("CARRITO");
     playSuccessBeep();
     if (quickSearchInput.trim()) {
-      limpiarBuscadorRapido();
+      limpiarBuscadorRapido(false);
     }
   }
 
@@ -170,8 +175,9 @@ export default function POSPage(): JSX.Element {
     const matchLocal = resolverProductoParaEnter(consulta, filteredProducts);
     if (matchLocal) {
       addItem(matchLocal, 1);
+      setActiveTabMobile("CARRITO");
       playSuccessBeep();
-      limpiarBuscadorRapido();
+      limpiarBuscadorRapido(false);
       return;
     }
 
@@ -180,8 +186,9 @@ export default function POSPage(): JSX.Element {
       const porCodigo = await findPOSProductByBarcode(consulta, currentTenant);
       if (porCodigo) {
         addItem(porCodigo, 1);
+        setActiveTabMobile("CARRITO");
         playSuccessBeep();
-        limpiarBuscadorRapido();
+        limpiarBuscadorRapido(false);
         return;
       }
 
@@ -189,8 +196,9 @@ export default function POSPage(): JSX.Element {
       const matchRemoto = resolverProductoParaEnter(consulta, remotos);
       if (matchRemoto) {
         addItem(matchRemoto, 1);
+        setActiveTabMobile("CARRITO");
         playSuccessBeep();
-        limpiarBuscadorRapido();
+        limpiarBuscadorRapido(false);
         return;
       }
 
@@ -247,7 +255,7 @@ export default function POSPage(): JSX.Element {
   }
 
   return (
-    <div className="flex min-h-[calc(100vh-4rem)] flex-col bg-background pb-20 lg:pb-6">
+    <div className="ops-readable flex min-h-[calc(100vh-4rem)] flex-col bg-background pb-20 lg:pb-6">
       {/* Listener global de códigos de barras (HID < 35ms) y atajos F7/F9 */}
       <BarcodeScannerListener tenant={currentTenant} />
 
@@ -388,24 +396,13 @@ export default function POSPage(): JSX.Element {
         onCountChange={(count) => setPendingSalesCount(count)}
       />
 
-      {/* Selector móvil de vista (Catálogo vs Carrito) */}
+      {/* En pantallas angostas se abre primero el carrito para confirmar lo agregado. */}
       <div className="flex border-b border-border bg-surface px-4 py-2 lg:hidden">
         <div className="grid w-full grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={() => setActiveTabMobile("CATALOGO")}
-            className={`rounded-xl py-2 text-xs font-bold transition-all ${
-              activeTabMobile === "CATALOGO"
-                ? "bg-primary text-primary-fg shadow-xs"
-                : "bg-surface-alt text-text-secondary hover:bg-border/60"
-            }`}
-          >
-            Catálogo ({filteredProducts.length})
-          </button>
-          <button
-            type="button"
             onClick={() => setActiveTabMobile("CARRITO")}
-            className={`relative rounded-xl py-2 text-xs font-bold transition-all ${
+            className={`rounded-xl py-2 text-xs font-bold transition-all ${
               activeTabMobile === "CARRITO"
                 ? "bg-primary text-primary-fg shadow-xs"
                 : "bg-surface-alt text-text-secondary hover:bg-border/60"
@@ -418,19 +415,31 @@ export default function POSPage(): JSX.Element {
               </span>
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => setActiveTabMobile("CATALOGO")}
+            className={`relative rounded-xl py-2 text-xs font-bold transition-all ${
+              activeTabMobile === "CATALOGO"
+                ? "bg-primary text-primary-fg shadow-xs"
+                : "bg-surface-alt text-text-secondary hover:bg-border/60"
+            }`}
+          >
+            Buscar productos ({filteredProducts.length})
+          </button>
         </div>
       </div>
 
-      {/* Contenido Principal: Grid de 2 Columnas en Desktop */}
+      {/* El carrito ocupa el área principal; el catálogo queda como panel de búsqueda. */}
       <main className="flex w-full flex-1 flex-col lg:flex-row gap-5 p-2 sm:p-4 min-w-0">
-        {/* Columna Izquierda: Catálogo Táctil y Búsqueda Rápida */}
+        {/* Panel derecho: buscar productos para añadir al carrito. */}
         <section
-          className={`flex-1 min-w-0 flex-col gap-4 ${
+          className={`min-w-0 flex-col gap-4 lg:order-2 lg:w-[340px] xl:w-[400px] 2xl:w-[440px] lg:flex-none ${
             activeTabMobile === "CATALOGO" ? "flex" : "hidden lg:flex"
           }`}
         >
           {/* Barra de Filtros y Búsqueda en Catálogo */}
           <div className="rounded-2xl border border-border bg-surface p-4 shadow-xs space-y-3">
+            <h2 className="text-base font-bold text-text-primary">Buscar productos para agregar</h2>
             <div className="relative">
               <input
                 ref={quickSearchInputRef}
@@ -460,7 +469,7 @@ export default function POSPage(): JSX.Element {
               {quickSearchInput && (
                 <button
                   type="button"
-                  onClick={limpiarBuscadorRapido}
+                  onClick={() => limpiarBuscadorRapido()}
                   className="absolute right-3 top-2.5 rounded-md px-1.5 py-0.5 text-xs text-text-muted hover:text-text-primary"
                 >
                   Limpiar
@@ -491,7 +500,7 @@ export default function POSPage(): JSX.Element {
           </div>
 
           {/* Grid de Productos Táctiles */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-3 2xl:grid-cols-3">
             {filteredProducts.map((product) => {
               const inCart = cart.find((i) => i.product.sku === product.sku);
               return (
@@ -538,15 +547,16 @@ export default function POSPage(): JSX.Element {
           </div>
         </section>
 
-        {/* Columna Derecha: Panel del Carrito y Liquidación */}
+        {/* Área principal: productos agregados, detalle y total de la compra. */}
         <section
-          className={`flex-col gap-4 lg:w-[380px] xl:w-[420px] 2xl:w-[460px] shrink-0 ${
+          className={`min-w-0 flex-col gap-4 lg:order-1 lg:flex-1 ${
             activeTabMobile === "CARRITO" ? "flex" : "hidden lg:flex"
           }`}
         >
           {/* Card del Carrito */}
-          <div className="flex flex-col rounded-3xl border border-border bg-surface p-4 shadow-sm">
+          <div className="flex min-h-[22rem] flex-col rounded-3xl border border-border bg-surface p-4 shadow-sm">
             {/* Cabecera del Carrito con Cliente */}
+            <h2 className="mb-3 text-lg font-bold text-text-primary">Productos en el carrito</h2>
             <div className="flex items-center justify-between border-b border-border pb-3 mb-3">
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
@@ -567,7 +577,7 @@ export default function POSPage(): JSX.Element {
             </div>
 
             {/* Listado de Productos en el Carrito */}
-            <div className="flex-1 max-h-[460px] overflow-y-auto pr-1">
+            <div className="flex-1 max-h-[460px] overflow-y-auto pr-1 lg:max-h-[calc(100vh-20rem)]">
               <CartItemList onOpenSearch={openSearchModal} />
             </div>
 

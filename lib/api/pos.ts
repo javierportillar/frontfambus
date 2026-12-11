@@ -693,7 +693,7 @@ export async function anularVentaPOS(input: {
   numDocumento: string;
   motivo: string;
   idempotencyKey?: string;
-}): Promise<void> {
+}): Promise<{ seguimientoPendiente: boolean }> {
   const resp = await apiFetch(
     `/api/erp/documents/${encodeURIComponent(input.codClase)}/${encodeURIComponent(input.numDocumento)}/annulment`,
     {
@@ -706,7 +706,12 @@ export async function anularVentaPOS(input: {
       body: JSON.stringify({ motivo: input.motivo.trim() }),
     },
   );
-  if (resp.ok) return;
+  if (resp.ok) {
+    const body = await resp.json().catch(() => null) as {
+      seguimiento_pendiente?: unknown;
+    } | null;
+    return { seguimientoPendiente: body?.seguimiento_pendiente === true };
+  }
 
   const body = await resp.json().catch(() => null) as {
     detail?: string | { message?: string };

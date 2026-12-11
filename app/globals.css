@@ -356,3 +356,29 @@
     padding-block: 0.35rem;
   }
 }
+
+/* Slightly larger operational text on desktop PCs used for POS and reconciliation. */
+@media (min-width: 768px) {
+  .ops-readable .text-xs,
+  .ops-readable [class~="text-[11px]"] {
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+  }
+
+  .ops-readable [class~="text-[10px]"] {
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+
+  .ops-readable .text-sm {
+    font-size: 1rem;
+    line-height: 1.5rem;
+  }
+
+  .ops-readable [class~="text-[0.6rem]"],
+  .ops-readable [class~="text-[0.65rem]"],
+  .ops-readable [class~="text-[0.7rem]"] {
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+  }
+}

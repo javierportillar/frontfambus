@@ -854,7 +854,11 @@ export async function listarVentasVerificadas(
   try {
     const resp = await apiFetch(
       `${BANK_BASE}/ventas-verificadas?fecha=${encodeURIComponent(fecha)}`,
-      { method: "GET", headers: { "X-Request-Id": generateRequestId() } },
+      {
+        method: "GET",
+        cache: "no-store",
+        headers: { "X-Request-Id": generateRequestId() },
+      },
     );
     if (!resp.ok) return [];
     const data: unknown = await resp.json();

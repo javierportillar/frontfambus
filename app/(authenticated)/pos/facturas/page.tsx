@@ -107,7 +107,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
     setAnulando(true);
     setErrorAnulacion(null);
     try {
-      await anularVentaPOS({
+      const resultado = await anularVentaPOS({
         codClase: facturaAnular.codclase,
         numDocumento: facturaAnular.numfven,
         motivo: motivoAnulacion,
@@ -115,7 +115,12 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
       });
       setFacturaAnular(null);
       setClaveAnulacion(null);
-      addToast(`La factura ${facturaAnular.documento} quedó anulada en SgHermes.`, "success");
+      addToast(
+        resultado.seguimientoPendiente
+          ? `La factura ${facturaAnular.documento} quedó anulada en SgHermes; el seguimiento interno quedó pendiente. No la anules de nuevo.`
+          : `La factura ${facturaAnular.documento} quedó anulada en SgHermes.`,
+        resultado.seguimientoPendiente ? "info" : "success",
+      );
       await cargar(fecha);
     } catch (err) {
       setErrorAnulacion(
@@ -127,7 +132,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
   }
 
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="ops-readable min-w-0 space-y-4">
       <Link href="/pos" className="text-sm text-accent hover:underline">
         ← Volver al POS
       </Link>
@@ -349,7 +354,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
             role="dialog"
             aria-modal="true"
             aria-labelledby="pos-annul-title"
-            className="w-full max-w-lg space-y-4 rounded-2xl border border-rose-200 bg-surface p-5 shadow-2xl"
+            className="ops-readable w-full max-w-lg space-y-4 rounded-2xl border border-rose-200 bg-surface p-5 shadow-2xl"
           >
             <div>
               <h2 id="pos-annul-title" className="text-lg font-bold text-rose-900">

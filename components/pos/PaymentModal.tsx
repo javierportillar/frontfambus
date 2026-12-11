@@ -839,7 +839,7 @@ export function PaymentModal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="pos-payment-dialog fixed inset-0 z-50 m-auto flex h-[92vh] max-h-[760px] w-[95vw] max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-surface text-text-primary shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
+      className="ops-readable pos-payment-dialog fixed inset-0 z-50 m-auto flex h-[92vh] max-h-[760px] w-[95vw] max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-surface text-text-primary shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
       onCancel={(e) => {
         e.preventDefault();
         closePaymentModal();

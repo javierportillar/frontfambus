@@ -147,7 +147,7 @@ export function BankDiagnosticoPanel({
   const intentosPrevios = diagnostico?.intentos_previos ?? [];
 
   return (
-    <div className="pt-1">
+    <div className="ops-readable pt-1">
       <button
         type="button"
         onClick={() => {

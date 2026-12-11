@@ -2857,11 +2857,15 @@ export function useVentasVerificadas(fecha: string | null) {
     swrKey,
     () => listarVentasVerificadas(fecha as string),
     {
-      revalidateOnFocus: false,
+      // La factura puede aparecer antes que su verificación persistida en
+      // otra sesión. Reconsulta el día operativo como el resto de ventas en
+      // vivo, y al volver a la pestaña refresca inmediatamente.
+      revalidateOnFocus: true,
       revalidateOnReconnect: true,
       refreshWhenHidden: false,
       refreshWhenOffline: false,
-      dedupingInterval: 30_000,
+      refreshInterval: fecha && esFechaAbiertaVentas(fecha) ? LIVE_SALES_REFRESH_INTERVAL : 0,
+      dedupingInterval: LIVE_SALES_DEDUP_MS,
       shouldRetryOnError: false,
     },
   );

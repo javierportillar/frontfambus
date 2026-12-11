@@ -144,7 +144,7 @@ export function BankVerifyModal({
         aria-modal="true"
         aria-labelledby="bank-verify-title"
         data-testid="bank-verify-modal"
-        className="w-full max-w-md space-y-3 rounded-2xl border border-border bg-surface p-4 text-text-primary shadow-2xl"
+        className="ops-readable w-full max-w-md space-y-3 rounded-2xl border border-border bg-surface p-4 text-text-primary shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3">
