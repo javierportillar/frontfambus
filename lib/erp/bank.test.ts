@@ -838,6 +838,9 @@ describe("verificaciones guardadas de una venta", () => {
     expect(mensajeDeErrorDeVerificacion({ error_codigo: "portal_no_disponible" })).toContain(
       "portal de Bancolombia no respondió",
     );
+    expect(mensajeDeErrorDeVerificacion({ error_codigo: "banco_pide_esperar" })).toContain(
+      "se detuvo para evitar más accesos",
+    );
     expect(mensajeDeErrorDeVerificacion({ error_codigo: "codigo_desconocido" })).toBe(
       "No se pudo verificar la transferencia.",
     );

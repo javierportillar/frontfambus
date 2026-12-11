@@ -313,6 +313,7 @@ const MENSAJES_ERROR_VERIFICACION: Record<string, string> = {
   intervalo_minimo: "Bancolombia requiere un breve intervalo de seguridad entre consultas. Espera un momento y pulsa Reintentar.",
   sesion_cerrada_por_otro_dispositivo: "La cuenta de Bancolombia se abrió desde otro dispositivo o navegador. Cierra esa sesión y pulsa Reintentar.",
   portal_no_disponible: "El portal de Bancolombia no respondió a tiempo. Puedes volver a intentar ahora.",
+  banco_pide_esperar: "Bancolombia pidió esperar antes de otro intento. La consulta se detuvo para evitar más accesos; espera un rato antes de volver a verificar.",
   error_interno_scraper: "El nodo tuvo un problema al procesar la consulta. Vuelve a intentar; si se repite, abre el diagnóstico para ver el paso que falló.",
   credencial_invalida: "Las credenciales del banco no son válidas en este nodo.",
   sesion_expirada: "La sesión del banco expiró. El nodo iniciará una nueva al reintentar.",
