@@ -114,6 +114,7 @@ export function PaymentModal({
   const [bankCandidateList, setBankCandidateList] = useState<BankCandidato[] | null>(null);
   const [selectedBankCandidate, setSelectedBankCandidate] = useState<BankCandidato | null>(null);
   const [bankStartError, setBankStartError] = useState<string | null>(null);
+  const [bankCooldownBlocked, setBankCooldownBlocked] = useState(false);
   const [bankTimedOut, setBankTimedOut] = useState(false);
   const [bankConsultedOn, setBankConsultedOn] = useState<Date | null>(null);
   const [isVerifyingBank, setIsVerifyingBank] = useState(false);
@@ -235,7 +236,17 @@ export function PaymentModal({
     (activeBankJob.estado === "fallido" || activeBankJob.estado === "expirado")
       ? mensajeDeErrorDeVerificacion(activeBankJob)
       : null;
+  const bankCooldownActive =
+    bankCooldownBlocked || activeBankJob?.error === "banco_pide_esperar";
   const reviewedNote = reviewedMovementsNote(bankResult?.movimientos, bankResult?.ventana);
+
+  useEffect(() => {
+    if (activeBankJob?.error === "banco_pide_esperar") {
+      // La sesión del banco tiene enfriamiento. Mantén bloqueada otra consulta
+      // durante esta sesión de la pantalla, incluso si se cierra y reabre el modal.
+      setBankCooldownBlocked(true);
+    }
+  }, [activeBankJob?.error, activeBankJob?.job_id]);
 
   function clearBankTimeout(): void {
     if (bankTimeoutRef.current !== null) {
@@ -346,6 +357,7 @@ export function PaymentModal({
   }, [activeBankJob?.estado, activeBankJob?.job_id, bankResult?.candidatos, totals.total, verifyingAmount]);
 
   async function handleVerificarTransferencia(montoManual?: number): Promise<void> {
+    if (bankCooldownActive) return;
     if (bankTerminalError || bankStartError) {
       setLastBankFalloPrevio({
         error: bankTerminalError ?? bankStartError ?? "La verificación anterior falló.",
@@ -1295,7 +1307,7 @@ export function PaymentModal({
                               <button
                                 type="button"
                                 onClick={() => void handleVerificarTransferencia(p.amount)}
-                                disabled={isVerifyingBank}
+                                disabled={isVerifyingBank || bankCooldownActive}
                                 className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-bold text-primary hover:bg-primary hover:text-primary-fg transition-colors disabled:opacity-50"
                                 title="Verificar esta transferencia en Bancolombia"
                               >
@@ -1382,7 +1394,7 @@ export function PaymentModal({
                     <button
                       type="button"
                       onClick={() => void handleVerificarTransferencia()}
-                      disabled={isVerifyingBank}
+                      disabled={isVerifyingBank || bankCooldownActive}
                       className="rounded-xl border border-primary bg-primary px-3 py-1.5 text-xs font-black text-primary-fg hover:bg-primary-dark transition-colors disabled:cursor-wait disabled:opacity-60"
                     >
                       {isVerifyingBank ? "Consultando el banco…" : "Verificar en Bancolombia"}
@@ -1427,13 +1439,21 @@ export function PaymentModal({
                     className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-medium text-rose-900"
                   >
                     <p>{bankStartError}</p>
-                    <button
-                      type="button"
-                      onClick={() => void handleVerificarTransferencia()}
-                      className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
-                    >
-                      Reintentar
-                    </button>
+                    {bankCooldownActive ? (
+                      <p className="font-semibold">
+                        Se pausaron más consultas en esta pantalla. Reanuda solo
+                        cuando Bancolombia permita iniciar sesión normalmente;
+                        luego recarga el POS.
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleVerificarTransferencia()}
+                        className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
+                      >
+                        Reintentar
+                      </button>
+                    )}
                     <BankDiagnosticoPanel
                       diagnostico={
                         bankStartError
@@ -1568,13 +1588,21 @@ export function PaymentModal({
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleVerificarTransferencia()}
-                      className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
-                    >
-                      Reintentar
-                    </button>
+                    {bankCooldownActive ? (
+                      <p className="font-semibold">
+                        Se pausaron más consultas en esta pantalla. Reanuda solo
+                        cuando Bancolombia permita iniciar sesión normalmente;
+                        luego recarga el POS.
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleVerificarTransferencia()}
+                        className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
+                      >
+                        Reintentar
+                      </button>
+                    )}
                     <BankDiagnosticoPanel
                       diagnostico={
                         bankStartError
@@ -1804,7 +1832,7 @@ export function PaymentModal({
                   <button
                     type="button"
                     onClick={() => void handleVerificarTransferencia()}
-                    disabled={isVerifyingBank}
+                    disabled={isVerifyingBank || bankCooldownActive}
                     className="rounded-xl border border-primary bg-primary/10 px-3 py-1.5 text-xs font-black text-primary transition-colors hover:bg-primary/20 disabled:cursor-wait disabled:opacity-60"
                   >
                     {isVerifyingBank ? "Consultando el banco…" : "Verificar transacción"}
@@ -1855,13 +1883,21 @@ export function PaymentModal({
                     className="space-y-2 rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-medium text-rose-900"
                   >
                     <p>{bankStartError}</p>
-                    <button
-                      type="button"
-                      onClick={() => void handleVerificarTransferencia()}
-                      className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
-                    >
-                      Reintentar
-                    </button>
+                    {bankCooldownActive ? (
+                      <p className="font-semibold">
+                        Se pausaron más consultas en esta pantalla. Reanuda solo
+                        cuando Bancolombia permita iniciar sesión normalmente;
+                        luego recarga el POS.
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleVerificarTransferencia()}
+                        className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
+                      >
+                        Reintentar
+                      </button>
+                    )}
                     <BankDiagnosticoPanel
                       diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
                       falloPrevio={lastBankFalloPrevio}
@@ -1985,13 +2021,21 @@ export function PaymentModal({
                         </span>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleVerificarTransferencia()}
-                      className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
-                    >
-                      Reintentar
-                    </button>
+                    {bankCooldownActive ? (
+                      <p className="font-semibold">
+                        Se pausaron más consultas en esta pantalla. Reanuda solo
+                        cuando Bancolombia permita iniciar sesión normalmente;
+                        luego recarga el POS.
+                      </p>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleVerificarTransferencia()}
+                        className="rounded-lg border border-rose-500/40 bg-surface px-2.5 py-1 text-xs font-bold text-rose-900 hover:bg-rose-500/10"
+                      >
+                        Reintentar
+                      </button>
+                    )}
                     <BankDiagnosticoPanel
                       diagnostico={bankResult?.diagnostico ?? lastBankDiagnostico}
                       falloPrevio={lastBankFalloPrevio}

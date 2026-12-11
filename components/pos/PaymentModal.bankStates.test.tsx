@@ -284,4 +284,27 @@ describe("PaymentModal · estados de la verificación bancaria", () => {
     expect(screen.queryByText(/código:/)).toBeNull();
     expect(screen.getByRole("button", { name: "Reintentar" })).toBeEnabled();
   });
+
+  it("bloquea nuevos intentos en esta pantalla cuando Bancolombia pide esperar", async () => {
+    iniciarJob("job-banco-pide-esperar");
+    vi.mocked(getBankVerification).mockResolvedValue({
+      job_id: "job-banco-pide-esperar",
+      estado: "fallido",
+      expira_en: FUTURO,
+      error: "banco_pide_esperar",
+    } satisfies BankJob);
+
+    abrirModal();
+    renderModal();
+    clickVerificar();
+
+    expect(
+      await screen.findByText("Bancolombia pidió esperar antes de otro intento. La consulta se detuvo para evitar más accesos; espera un rato antes de volver a verificar."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Verificar transacción" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+    expect(
+      screen.getByText(/Se pausaron más consultas en esta pantalla/),
+    ).toBeInTheDocument();
+  });
 });
