@@ -52,6 +52,14 @@ const BANK_VERIFICATION_FAST_POLL_WINDOW_SECONDS = 10;
 /** NITs de consumidor final: el backend los oculta y no son señal de match. */
 const NITS_CONSUMIDOR_FINAL = new Set(["222222222", "222222222222"]);
 
+
+/** Códigos que congelan nuevos intentos: reintentar sólo suma accesos al banco. */
+const CODIGOS_PAUSA_BANCARIA = new Set(["banco_pide_esperar", "acceso_en_pausa"]);
+
+function esErrorDePausaBancaria(codigo: string | null | undefined): boolean {
+  return typeof codigo === "string" && CODIGOS_PAUSA_BANCARIA.has(codigo);
+}
+
 export function PaymentModal({
   tenant = "motoshop",
   cashierName = "Cajero Principal",
@@ -237,11 +245,11 @@ export function PaymentModal({
       ? mensajeDeErrorDeVerificacion(activeBankJob)
       : null;
   const bankCooldownActive =
-    bankCooldownBlocked || activeBankJob?.error === "banco_pide_esperar";
+    bankCooldownBlocked || esErrorDePausaBancaria(activeBankJob?.error);
   const reviewedNote = reviewedMovementsNote(bankResult?.movimientos, bankResult?.ventana);
 
   useEffect(() => {
-    if (activeBankJob?.error === "banco_pide_esperar") {
+    if (esErrorDePausaBancaria(activeBankJob?.error)) {
       // La sesión del banco tiene enfriamiento. Mantén bloqueada otra consulta
       // durante esta sesión de la pantalla, incluso si se cierra y reabre el modal.
       setBankCooldownBlocked(true);
