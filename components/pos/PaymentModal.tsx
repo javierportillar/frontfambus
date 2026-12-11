@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useId, useTransition } from "
 import { useSWRConfig } from "swr";
 import { usePOSStore } from "@/lib/pos/store";
 import { BankDiagnosticoPanel } from "@/components/sales/BankDiagnosticoPanel";
-import { useBankVerification } from "@/lib/api/hooks";
+import { BANK_VERIFICATION_POLL_MS, useBankVerification } from "@/lib/api/hooks";
 import {
   createBankVerification,
   listBankCandidates,
@@ -46,7 +46,6 @@ interface PaymentModalProps {
 
 /** TTL del job de verificación: pasado este tiempo no se sondea más. */
 const BANK_VERIFICATION_TIMEOUT_MS = 300_000;
-const BANK_VERIFICATION_POLL_MS = 600;
 
 /** NITs de consumidor final: el backend los oculta y no son señal de match. */
 const NITS_CONSUMIDOR_FINAL = new Set(["222222222", "222222222222"]);
