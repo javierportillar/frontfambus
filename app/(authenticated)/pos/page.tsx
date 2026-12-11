@@ -21,6 +21,7 @@ import {
 import { resolverProductoParaEnter } from "@/lib/pos/quickScan";
 import { ProductSearchModal } from "@/components/pos/ProductSearchModal";
 import { CartItemList } from "@/components/pos/CartItemList";
+import { CartCustomerEditor } from "@/components/pos/CartCustomerEditor";
 import { PaymentModal } from "@/components/pos/PaymentModal";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
 import { PendingSalesPanel } from "@/components/pos/PendingSalesPanel";
@@ -575,18 +576,9 @@ export default function POSPage(): JSX.Element {
           <div className="flex min-h-[22rem] flex-col rounded-3xl border border-border bg-surface p-4 shadow-sm">
             {/* Cabecera del Carrito con Cliente */}
             <h2 className="mb-3 text-lg font-bold text-text-primary">Productos en el carrito</h2>
-            <div className="flex items-center justify-between border-b border-border pb-3 mb-3">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
-                  Cliente Asignado
-                </span>
-                <p className="text-sm font-bold text-text-primary leading-tight">
-                  {customer.name}
-                </p>
-                <p className="font-mono text-xs text-text-muted">NIT: {customer.nit}</p>
-              </div>
-
-              <div className="text-right">
+            <div className="mb-3 flex flex-col items-start justify-between gap-3 border-b border-border pb-3 sm:flex-row">
+              <CartCustomerEditor />
+              <div className="shrink-0 text-left sm:text-right">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
                   Cajero
                 </span>
