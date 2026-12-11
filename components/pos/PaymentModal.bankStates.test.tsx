@@ -307,4 +307,22 @@ describe("PaymentModal · estados de la verificación bancaria", () => {
       screen.getByText(/Se pausaron más consultas en esta pantalla/),
     ).toBeInTheDocument();
   });
+
+  it("bloquea nuevos intentos cuando el nodo tiene los accesos al banco en pausa", async () => {
+    iniciarJob("job-acceso-en-pausa");
+    vi.mocked(getBankVerification).mockResolvedValue({
+      job_id: "job-acceso-en-pausa",
+      estado: "fallido",
+      expira_en: FUTURO,
+      error: "acceso_en_pausa",
+    } satisfies BankJob);
+
+    abrirModal();
+    renderModal();
+    clickVerificar();
+
+    expect(await screen.findByText(/La pausa se levanta sola/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Verificar transacción" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+  });
 });

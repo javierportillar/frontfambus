@@ -841,6 +841,9 @@ describe("verificaciones guardadas de una venta", () => {
     expect(mensajeDeErrorDeVerificacion({ error_codigo: "banco_pide_esperar" })).toContain(
       "se detuvo para evitar más accesos",
     );
+    expect(mensajeDeErrorDeVerificacion({ error_codigo: "acceso_en_pausa" })).toContain(
+      "La pausa se levanta sola",
+    );
     expect(mensajeDeErrorDeVerificacion({ error_codigo: "codigo_desconocido" })).toBe(
       "No se pudo verificar la transferencia.",
     );
