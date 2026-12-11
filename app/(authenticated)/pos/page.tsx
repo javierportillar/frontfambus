@@ -4,6 +4,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import { usePOSStore } from "@/lib/pos/store";
 import { useAuthStore } from "@/lib/auth/store";
+import { fetchMe } from "@/lib/api/hooks";
 import {
   searchPOSProducts,
   findPOSProductByBarcode,
@@ -29,6 +30,7 @@ export default function POSPage(): JSX.Element {
   const currentTenant = useAuthStore((s) => s.currentTenant) ?? "motoshop";
   const user = useAuthStore((s) => s.user);
   const displayName = useAuthStore((s) => s.displayName);
+  const setDisplayName = useAuthStore((s) => s.setDisplayName);
   const cashierName = displayName?.trim() || user || "Cajero Principal";
 
   const setTenant = usePOSStore((s) => s.setTenant);
@@ -37,6 +39,22 @@ export default function POSPage(): JSX.Element {
   useEffect(() => {
     setTenant(currentTenant);
   }, [currentTenant, setTenant]);
+
+  // Al abrir el POS, refrescar el nombre visible desde el perfil autenticado.
+  // Esto corrige sesiones persistidas que aún conservaban el usuario de login.
+  useEffect(() => {
+    let active = true;
+    void fetchMe()
+      .then((me) => {
+        if (active) setDisplayName(me.display_name?.trim() || me.username);
+      })
+      .catch(() => {
+        // El nombre persistido sigue disponible si la API está temporalmente caída.
+      });
+    return () => {
+      active = false;
+    };
+  }, [currentTenant, setDisplayName]);
 
   const cart = usePOSStore((s) => s.cart);
   const addItem = usePOSStore((s) => s.addItem);
