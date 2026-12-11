@@ -513,6 +513,27 @@ export function BackendSourceCard(): JSX.Element {
                     {host}
                   </p>
 
+                  {node.id !== "render" && (
+                    <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-surface/70 px-2 py-1.5 text-xs">
+                      <span className="text-text-muted">Commit de la API local</span>
+                      {node.deployedCommit ? (
+                        <a
+                          href={`https://github.com/javierportillar/motoshopData/commit/${node.deployedCommit}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={`SHA confirmado por Guardian: ${node.deployedCommit}`}
+                          className="font-mono font-semibold text-accent hover:underline"
+                        >
+                          {node.deployedCommit}
+                        </a>
+                      ) : (
+                        <span className="text-text-muted">
+                          {node.status === "online" ? "Sin dato" : "PC fuera de línea"}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
                   {pres.detailNote && (
                     <p className="text-[0.75rem] leading-snug text-text-secondary mb-2.5">
                       {pres.detailNote}

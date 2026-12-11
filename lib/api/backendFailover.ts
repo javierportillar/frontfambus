@@ -35,6 +35,7 @@ export interface ClusterNodeStatus extends BackendNodeInfo {
   status: NodeHealthStatus;
   statusCode: number | null;
   latencyMs: number | null;
+  deployedCommit?: string | null;
   isActive: boolean;
   freshness?: NodeFreshnessInfo | null;
   freshnessTenant?: string | null;
@@ -526,6 +527,7 @@ interface NodeHealthProbe {
   status: NodeHealthStatus;
   statusCode: number | null;
   latencyMs: number | null;
+  deployedCommit: string | null;
 }
 
 async function probeNodeHealth(
@@ -551,11 +553,18 @@ async function probeNodeHealth(
     clearTimeout(timer);
 
     if (res.status < 400) {
+      const health = await res.json().catch(() => null);
+      const rawCommit = health?.deployed_commit;
+      const deployedCommit =
+        typeof rawCommit === "string" && /^[0-9a-f]{7,40}$/i.test(rawCommit)
+          ? rawCommit.toLowerCase()
+          : null;
       return {
         info,
         status: "online",
         statusCode: res.status,
         latencyMs,
+        deployedCommit,
       };
     }
     if (res.status === 502 || res.status === 503 || res.status === 504) {
@@ -564,6 +573,7 @@ async function probeNodeHealth(
         status: "suspended",
         statusCode: res.status,
         latencyMs,
+        deployedCommit: null,
       };
     }
     return {
@@ -571,6 +581,7 @@ async function probeNodeHealth(
       status: "offline",
       statusCode: res.status,
       latencyMs,
+      deployedCommit: null,
     };
   } catch {
     clearTimeout(timer);
@@ -579,6 +590,7 @@ async function probeNodeHealth(
       status: "offline",
       statusCode: null,
       latencyMs: null,
+      deployedCommit: null,
     };
   }
 }
@@ -685,6 +697,7 @@ export async function checkClusterStatus(
         status: p.status,
         statusCode: p.statusCode,
         latencyMs: p.latencyMs,
+        deployedCommit: p.deployedCommit,
         isActive,
         freshness,
         freshnessTenant,
