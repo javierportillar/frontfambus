@@ -13,6 +13,8 @@ export const maxDuration = 120;
 
 const BANK_VERIFICACIONES_PATH = "/api/erp/bank/verificaciones";
 const BANK_JOB_PATH = /^\/api\/erp\/bank\/verificaciones\/[^/]+$/;
+const BANK_VENTA_STAMP_PATH = /^\/api\/erp\/bank\/ventas\/[^/]+\/[^/]+\/verificacion$/;
+const ERP_ANNULMENT_PATH = /^\/api\/erp\/documents\/[^/]+\/\d+\/annulment$/;
 /**
  * Internal header used by the bank client for its single unpinned fallback: the
  * proxy must pick a base distinct from the pinned node that just failed.
@@ -105,6 +107,10 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
     const pathname = pathAndQuery.split("?")[0] ?? pathAndQuery;
     const isBankCreate =
       req.method === "POST" && pathname === BANK_VERIFICACIONES_PATH;
+    const isBankStamp =
+      req.method === "POST" && BANK_VENTA_STAMP_PATH.test(pathname);
+    const isErpAnnulment =
+      req.method === "POST" && ERP_ANNULMENT_PATH.test(pathname);
     const isBankJobPoll = req.method === "GET" && BANK_JOB_PATH.test(pathname);
     const esVentaPos = req.method === "POST" && pathname === "/api/pos/sales";
     // Nodo del negocio para lecturas (métricas, catálogo, listas) y para
@@ -179,6 +185,46 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
       resp = respuestaNodo;
       isFallback = true;
       base = nodoBancoPropio;
+    } else if (isBankStamp || isErpAnnulment) {
+      // Estas escrituras modifican el ERP o su registro enlazado. Deben llegar
+      // al nodo propio del tenant: un failover genérico podría guardar o anular
+      // el mismo número en la base de datos del otro negocio.
+      const nodoPropio = resolveTenantNodeBase(tenant);
+      if (!nodoPropio) {
+        return NextResponse.json(
+          {
+            detail: {
+              message: "No hay nodo configurado para este negocio",
+              code: "tenant_sin_nodo",
+              retryable: true,
+            },
+          },
+          { status: 503 },
+        );
+      }
+      try {
+        resp = await fetchFromBase(
+          nodoPropio,
+          pathAndQuery,
+          init,
+          isErpAnnulment ? 30_000 : 12_000,
+        );
+      } catch {
+        return NextResponse.json(
+          {
+            detail: {
+              message: isErpAnnulment
+                ? "La PC de este negocio no responde; no se envió la anulación a otro ERP."
+                : "No se pudo guardar la verificación en la PC de este negocio.",
+              code: "nodo_no_disponible",
+              retryable: true,
+            },
+          },
+          { status: 503 },
+        );
+      }
+      isFallback = true;
+      base = nodoPropio;
     } else if (nodoLectura) {
       // Lecturas: primero el nodo del negocio. El primario (Render) queda como
       // ÚLTIMO recurso, no como primero: estaba caído y cada request pagaba su

@@ -6,7 +6,12 @@ import { useAuthStore } from "@/lib/auth/store";
 import { isValidBusinessDate, isValidSupplierNit } from "@/lib/compras/routes";
 import { isValidCustomerId } from "@/lib/clientes/routes";
 import { sendChatMessage, type ChatReply } from "./chat";
-import { listarComprobantesFoto, type ComprobanteFotoRef } from "./pos";
+import {
+  listarComprobantesFoto,
+  listarVentasPOS,
+  type ComprobanteFotoRef,
+  type VentaPOS,
+} from "./pos";
 import {
   BankNodeError,
   esEstadoFinal,
@@ -2877,6 +2882,27 @@ export function useComprobantesFoto(fecha: string | null) {
       refreshWhenHidden: false,
       refreshWhenOffline: false,
       dedupingInterval: 15_000,
+      shouldRetryOnError: false,
+    },
+  );
+}
+
+/** Ventas POS y documentos anulados por SgHermes para una fecha del detalle. */
+export function useVentasPOS(fecha: string | null) {
+  const currentTenant = useAuthStore((s) => s.currentTenant);
+  const swrKey: readonly [string, string] | null = fecha
+    ? [currentTenant ?? "_no_tenant", `pos-sales:${fecha}`]
+    : null;
+
+  return useSWR<VentaPOS[]>(
+    swrKey,
+    () => listarVentasPOS(fecha as string),
+    {
+      revalidateOnFocus: false,
+      revalidateOnReconnect: true,
+      refreshWhenHidden: false,
+      refreshWhenOffline: false,
+      dedupingInterval: 30_000,
       shouldRetryOnError: false,
     },
   );

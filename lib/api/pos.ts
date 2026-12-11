@@ -5,7 +5,7 @@
 
 import { get, set } from "idb-keyval";
 import { apiFetch, apiFetchJson } from "./client";
-import { generateRequestId } from "@/lib/erp/idempotency";
+import { generateIdempotencyKey, generateRequestId } from "@/lib/erp/idempotency";
 import type {
   CartItem,
   CashMovement,
@@ -641,6 +641,7 @@ export interface VentaPOSDetalle {
 
 export interface VentaPOSPago {
   codpag: string;
+  forpag?: string | null;
   valpag: string;
   estado: string;
 }
@@ -661,6 +662,8 @@ export interface VentaPOS {
   estado: string;
   cajero: string;
   anulada: boolean;
+  fecha_anulacion?: string | null;
+  origen?: "POS web" | "SgHermes";
   lineas: VentaPOSDetalle[];
   pagos: VentaPOSPago[];
 }
@@ -684,11 +687,44 @@ export async function listarVentasPOS(fecha: string): Promise<VentaPOS[]> {
   return ventas;
 }
 
+/** Anula la factura en el ERP del negocio activo, con una clave reintentable. */
+export async function anularVentaPOS(input: {
+  codClase: string;
+  numDocumento: string;
+  motivo: string;
+  idempotencyKey?: string;
+}): Promise<void> {
+  const resp = await apiFetch(
+    `/api/erp/documents/${encodeURIComponent(input.codClase)}/${encodeURIComponent(input.numDocumento)}/annulment`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Idempotency-Key": input.idempotencyKey ?? generateIdempotencyKey(),
+        "X-Request-Id": generateRequestId(),
+      },
+      body: JSON.stringify({ motivo: input.motivo.trim() }),
+    },
+  );
+  if (resp.ok) return;
+
+  const body = await resp.json().catch(() => null) as {
+    detail?: string | { message?: string };
+  } | null;
+  const detail = body?.detail;
+  const message = typeof detail === "string"
+    ? detail
+    : detail?.message;
+  throw new Error(message || "No se pudo anular la factura en SgHermes.");
+}
+
 const CODPAG_TO_METHOD: Record<string, PaymentMethod> = {
   F01: "EFECTIVO",
   "01": "EFECTIVO",
   F03: "DATAFONO",
   "03": "DATAFONO",
+  F05: "TRANSFERENCIA",
+  "05": "TRANSFERENCIA",
   F07: "TRANSFERENCIA",
   "07": "TRANSFERENCIA",
   F10: "CREDITO",
@@ -732,7 +768,11 @@ export function ventaPosToSalePayload(venta: VentaPOS, tenant: string): SalePayl
           const code = (p.codpag || "").trim().toUpperCase();
           return {
             id: `${venta.numfven}-pago-${idx}`,
-            method: CODPAG_TO_METHOD[code] ?? ((code || "EFECTIVO") as PaymentMethod),
+            method:
+              CODPAG_TO_METHOD[code] ??
+              (p.forpag?.toUpperCase().includes("CONSIGNACION") || p.forpag?.toUpperCase().includes("TRANSFERENCIA")
+                ? "TRANSFERENCIA"
+                : ((code || "EFECTIVO") as PaymentMethod)),
             amount: Number(p.valpag) || 0,
           };
         })

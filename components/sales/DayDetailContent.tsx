@@ -8,6 +8,7 @@ import {
   useSalesDayInvoices,
   useProductAbcMap,
   useVentasVerificadas,
+  useVentasPOS,
   type DayInvoice,
   type InvoiceItem,
   type SalesDailyItem,
@@ -193,6 +194,11 @@ function DayContent({
   // Una sola consulta por día: el mapa se cruza con las facturas ya cargadas.
   const verificadas = useVentasVerificadas(invoices.data?.date ?? null);
   const fotosComprobante = useComprobantesFoto(invoices.data?.date ?? null);
+  const ventasPOS = useVentasPOS(invoices.data?.date ?? null);
+  const facturasAnuladas = useMemo(
+    () => (ventasPOS.data ?? []).filter((venta) => venta.anulada),
+    [ventasPOS.data],
+  );
   const mapaVerificadas = useMemo(() => {
     const mapa = new Map<string, VentaVerificada>();
     for (const item of verificadas.data ?? []) {
@@ -446,6 +452,52 @@ function DayContent({
                 {isRefreshing ? "Actualizando…" : "↻ Actualizar"}
               </button>
             )}
+          </div>
+        )}
+      </Collapsible>
+
+      <Collapsible
+        className="border-rose-300"
+        header={
+          <div>
+            <div className="text-sm font-semibold text-rose-800">Facturas anuladas</div>
+            <div className="text-xs text-text-muted">
+              {ventasPOS.isLoading
+                ? "Cargando anulaciones…"
+                : ventasPOS.error
+                  ? "No se pudieron consultar las anulaciones"
+                  : `${facturasAnuladas.length} anuladas · excluidas de las ventas vigentes`}
+            </div>
+          </div>
+        }
+        badge={`${facturasAnuladas.length}`}
+      >
+        {ventasPOS.error ? (
+          <p role="alert" className="text-sm text-rose-700">
+            No se pudieron consultar las anulaciones de SgHermes. Actualiza el detalle para reintentar.
+          </p>
+        ) : facturasAnuladas.length === 0 ? (
+          <p className="text-sm text-text-muted">No hay facturas anuladas para esta fecha.</p>
+        ) : (
+          <div className="space-y-2">
+            {facturasAnuladas.map((venta) => (
+              <div
+                key={`${venta.codclase}-${venta.numfven}`}
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm"
+              >
+                <span className="font-bold text-rose-900">{venta.documento}</span>
+                <span className="text-xs text-rose-800">ANULADA</span>
+                <span className="text-xs text-text-secondary">{venta.hora}</span>
+                {venta.fecha_anulacion && (
+                  <span className="text-xs text-rose-700">Anulada: {venta.fecha_anulacion.slice(0, 10)}</span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">
+                  {venta.cliente || "Consumidor Final"}
+                </span>
+                <span className="text-xs text-text-muted">{venta.origen ?? "SgHermes"}</span>
+                <span className="font-semibold text-rose-900">{formatMoneyFull(Number(venta.total))}</span>
+              </div>
+            ))}
           </div>
         )}
       </Collapsible>

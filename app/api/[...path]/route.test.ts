@@ -3,6 +3,7 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  MASVITAL_LOCAL_BASE,
   MOTOSHOP_LOCAL_BASE,
   PRIMARY_API_BASE,
 } from "@/lib/api/backendFailover";
@@ -495,6 +496,43 @@ describe("Proxy route · reintento antes de despertar a Render", () => {
     await expect(res.json()).resolves.toMatchObject({
       detail: { error_codigo: "nodo_no_disponible" },
     });
+  });
+
+  it("fija las escrituras de verificación y anulación al nodo del tenant", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ guardado: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const requests = [
+      {
+        path: ["erp", "bank", "ventas", "S15", "4846", "verificacion"],
+        expectedUrl: `${MASVITAL_LOCAL_BASE}/api/erp/bank/ventas/S15/4846/verificacion`,
+      },
+      {
+        path: ["erp", "documents", "S15", "4846", "annulment"],
+        expectedUrl: `${MASVITAL_LOCAL_BASE}/api/erp/documents/S15/4846/annulment`,
+      },
+    ];
+
+    for (const request of requests) {
+      const response = await POST(
+        new NextRequest(`http://localhost/api/${request.path.join("/")}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-tenant": "masvital" },
+          body: JSON.stringify({ motivo: "Prueba de enrutamiento" }),
+        }),
+        { params: { path: request.path } },
+      );
+      expect(response.status).toBe(200);
+      expect(String(fetchMock.mock.calls.at(-1)?.[0])).toBe(request.expectedUrl);
+    }
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.every((call) => String(call[0]).includes("masvital-local"))).toBe(true);
   });
 });
 

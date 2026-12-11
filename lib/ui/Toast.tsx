@@ -22,6 +22,11 @@ export function useToast(): ToastContextValue {
   return ctx;
 }
 
+/** Permite reutilizar una pantalla en tests/embeds sin un ToastProvider. */
+export function useToastOptional(): ToastContextValue | null {
+  return useContext(ToastContext);
+}
+
 let nextId = 0;
 
 export function ToastProvider({

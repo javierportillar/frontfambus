@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  anularVentaPOS,
   listarComprobantesFoto,
   listarVentasPOS,
   ventaPosToSalePayload,
@@ -10,6 +11,8 @@ import {
 } from "@/lib/api/pos";
 import { listarVentasVerificadas, type VentaVerificada } from "@/lib/erp/bank";
 import { useAuthStore } from "@/lib/auth/store";
+import { generateIdempotencyKey } from "@/lib/erp/idempotency";
+import { useToast } from "@/lib/ui/Toast";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
 import {
   ComprobanteFotoModal,
@@ -41,6 +44,9 @@ export default function PosFacturasPage(): JSX.Element {
 }
 
 function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
+  const role = useAuthStore((s) => s.role);
+  const allowedModules = useAuthStore((s) => s.allowedModules);
+  const { addToast } = useToast();
   const [fecha, setFecha] = useState(hoyISO());
   const [ventas, setVentas] = useState<VentaPOS[]>([]);
   const [verificadas, setVerificadas] = useState<Map<string, VentaVerificada>>(new Map());
@@ -50,6 +56,14 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [abierta, setAbierta] = useState<string | null>(null);
+  const [facturaAnular, setFacturaAnular] = useState<VentaPOS | null>(null);
+  const [motivoAnulacion, setMotivoAnulacion] = useState("");
+  const [claveAnulacion, setClaveAnulacion] = useState<string | null>(null);
+  const [anulando, setAnulando] = useState(false);
+  const [errorAnulacion, setErrorAnulacion] = useState<string | null>(null);
+  const puedeAnular =
+    (role === "admin" || role === "gerente") &&
+    (role === "admin" || allowedModules === null || allowedModules.includes("erp-anulaciones"));
 
   const cargar = useCallback(async (dia: string) => {
     setCargando(true);
@@ -81,6 +95,37 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
     void cargar(fecha);
   }, [fecha, cargar]);
 
+  function abrirAnulacion(venta: VentaPOS): void {
+    setFacturaAnular(venta);
+    setMotivoAnulacion("");
+    setClaveAnulacion(generateIdempotencyKey());
+    setErrorAnulacion(null);
+  }
+
+  async function confirmarAnulacion(): Promise<void> {
+    if (!facturaAnular || !claveAnulacion || !motivoAnulacion.trim()) return;
+    setAnulando(true);
+    setErrorAnulacion(null);
+    try {
+      await anularVentaPOS({
+        codClase: facturaAnular.codclase,
+        numDocumento: facturaAnular.numfven,
+        motivo: motivoAnulacion,
+        idempotencyKey: claveAnulacion,
+      });
+      setFacturaAnular(null);
+      setClaveAnulacion(null);
+      addToast(`La factura ${facturaAnular.documento} quedó anulada en SgHermes.`, "success");
+      await cargar(fecha);
+    } catch (err) {
+      setErrorAnulacion(
+        err instanceof Error ? err.message : "No se pudo anular la factura en SgHermes.",
+      );
+    } finally {
+      setAnulando(false);
+    }
+  }
+
   return (
     <div className="min-w-0 space-y-4">
       <Link href="/pos" className="text-sm text-accent hover:underline">
@@ -91,7 +136,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
         <div>
           <h1 className="text-xl font-bold text-text-primary">Facturas del POS</h1>
           <p className="text-sm text-text-muted">
-            Ventas creadas desde la web. Las de SgHermes no aparecen acá.
+            Ventas del POS y facturas anuladas en SgHermes, con productos y pagos.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -209,6 +254,16 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
                       </button>
                     </div>
 
+                    {puedeAnular && !venta.anulada && venta.origen !== "SgHermes" && (
+                      <button
+                        type="button"
+                        onClick={() => abrirAnulacion(venta)}
+                        className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800 hover:bg-rose-100"
+                      >
+                        Anular factura en SgHermes
+                      </button>
+                    )}
+
                     {pagoVerificado && (
                       <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2 text-emerald-900">
                         Pago verificado: <strong>{pagoVerificado.pagador}</strong> ·{" "}
@@ -271,7 +326,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
                           key={`${venta.numfven}-pago-${i}`}
                           className="rounded-lg border border-border bg-surface-alt px-2 py-1 text-[11px]"
                         >
-                          {pago.codpag} · {formatMoneyFull(Number(pago.valpag))} · {pago.estado}
+                          {pago.forpag || pago.codpag} · {formatMoneyFull(Number(pago.valpag))} · {pago.estado}
                         </span>
                       ))}
                     </div>
@@ -287,6 +342,62 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
         target={fotoModalTarget}
         onClose={() => setFotoModalTarget(null)}
       />
+
+      {facturaAnular && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pos-annul-title"
+            className="w-full max-w-lg space-y-4 rounded-2xl border border-rose-200 bg-surface p-5 shadow-2xl"
+          >
+            <div>
+              <h2 id="pos-annul-title" className="text-lg font-bold text-rose-900">
+                Anular {facturaAnular.documento} en SgHermes
+              </h2>
+              <p className="mt-1 text-sm text-text-secondary">
+                La anulación revierte pagos, contabilidad e inventario y deja el motivo registrado.
+                SgHermes la rechazará si el período está cerrado o la factura electrónica fue aceptada por DIAN.
+              </p>
+            </div>
+            <label className="block space-y-1 text-sm font-semibold text-text-primary">
+              Motivo de anulación
+              <textarea
+                autoFocus
+                value={motivoAnulacion}
+                onChange={(event) => setMotivoAnulacion(event.target.value)}
+                maxLength={4000}
+                rows={3}
+                className="w-full rounded-lg border border-border bg-surface px-3 py-2 font-normal outline-none focus:border-rose-400"
+                placeholder="Explica por qué se anula esta factura"
+              />
+            </label>
+            {errorAnulacion && (
+              <p role="alert" className="rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800">
+                {errorAnulacion}
+              </p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={anulando}
+                onClick={() => setFacturaAnular(null)}
+                className="rounded-lg border border-border px-3 py-2 text-sm font-semibold text-text-secondary disabled:opacity-50"
+              >
+                Volver
+              </button>
+              <button
+                type="button"
+                disabled={anulando || !motivoAnulacion.trim()}
+                onClick={() => void confirmarAnulacion()}
+                className="rounded-lg bg-rose-700 px-3 py-2 text-sm font-bold text-white disabled:opacity-50"
+              >
+                {anulando ? "Anulando…" : "Confirmar anulación"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {reprintSale && (
         <ReceiptPrint

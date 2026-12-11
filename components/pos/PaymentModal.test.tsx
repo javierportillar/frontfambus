@@ -6,6 +6,7 @@ import { submitSale, subirComprobanteFoto } from "@/lib/api/pos";
 import {
   BankNodeError,
   createBankVerification,
+  guardarVerificacionVenta,
   listBankCandidates,
   type BankCandidato,
   type BankJob,
@@ -19,6 +20,7 @@ vi.mock("@/lib/erp/bank", async (importOriginal) => {
   return {
     ...actual,
     createBankVerification: vi.fn(),
+    guardarVerificacionVenta: vi.fn(),
     listBankCandidates: vi.fn(),
   };
 });
@@ -138,6 +140,8 @@ beforeEach(() => {
   );
 
   vi.mocked(createBankVerification).mockReset();
+  vi.mocked(guardarVerificacionVenta).mockReset();
+  vi.mocked(guardarVerificacionVenta).mockResolvedValue(true);
   vi.mocked(listBankCandidates).mockReset();
   vi.mocked(subirComprobanteFoto).mockReset();
   vi.mocked(subirComprobanteFoto).mockResolvedValue(true);
@@ -307,6 +311,15 @@ describe("PaymentModal · verificación bancaria", () => {
       expect(vi.mocked(submitSale)).toHaveBeenCalledTimes(1);
     });
     expect(vi.mocked(submitSale).mock.calls[0]?.[0]?.payments[0]?.reference).toBe("0092055999");
+    expect(vi.mocked(guardarVerificacionVenta)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        codClase: "S15",
+        numDocumento: "4801",
+        estado: "verificado",
+        pagador: CANDIDATO_B.pagadorNombre,
+        referencia: CANDIDATO_B.referencia,
+      }),
+    );
   });
 
   it("test_foto_opcional_se_adjunta_y_se_sube_al_cobrar", async () => {
@@ -369,6 +382,16 @@ describe("PaymentModal · verificación bancaria", () => {
     const payload = vi.mocked(submitSale).mock.calls[0]?.[0];
     expect(payload?.payments[0]?.reference).toBe("0092055984");
     expect(vi.mocked(subirComprobanteFoto)).not.toHaveBeenCalled();
+    expect(vi.mocked(guardarVerificacionVenta)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        codClase: "S15",
+        numDocumento: "4801",
+        estado: "verificado",
+        jobId: "job-1",
+        pagador: CANDIDATO_UNICO.pagadorNombre,
+        referencia: CANDIDATO_UNICO.referencia,
+      }),
+    );
   });
 
   it("test_el_boton_verificar_muestra_el_mensaje_de_otp_del_nodo", async () => {
@@ -420,9 +443,7 @@ describe("PaymentModal · verificación bancaria", () => {
     elegirTransferencia();
     verificar();
 
-    await waitFor(() => {
-      expect(screen.getByText("Verificación no disponible")).toBeInTheDocument();
-    });
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
 
     const cobrarBtn = screen.getByRole("button", { name: /Cobrar/ });
     expect(cobrarBtn).toBeEnabled();

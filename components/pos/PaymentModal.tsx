@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useId, useTransition } from "react";
+import { useSWRConfig } from "swr";
 import { usePOSStore } from "@/lib/pos/store";
 import { BankDiagnosticoPanel } from "@/components/sales/BankDiagnosticoPanel";
 import { useBankVerification } from "@/lib/api/hooks";
 import {
   createBankVerification,
   listBankCandidates,
+  guardarVerificacionVenta,
   esEstadoFinal,
   resultadoDelJob,
   mensajeDeErrorDeVerificacion,
@@ -34,6 +36,7 @@ import {
 import { listTerceros } from "@/lib/erp/client";
 import type { Tercero } from "@/lib/erp/types";
 import type { PaymentMethod, PaymentEntry, SalePayload } from "@/lib/pos/types";
+import { useToastOptional } from "@/lib/ui/Toast";
 
 interface PaymentModalProps {
   tenant?: string;
@@ -53,6 +56,8 @@ export function PaymentModal({
   cashierName = "Cajero Principal",
   onSaleComplete,
 }: PaymentModalProps): JSX.Element | null {
+  const { mutate } = useSWRConfig();
+  const toast = useToastOptional();
   const isPaymentModalOpen = usePOSStore((s) => s.isPaymentModalOpen);
   const closePaymentModal = usePOSStore((s) => s.closePaymentModal);
   const cart = usePOSStore((s) => s.cart);
@@ -106,6 +111,7 @@ export function PaymentModal({
   // Verificación bancaria contra el nodo local (el scrape vive fuera del request)
   const [bankJobId, setBankJobId] = useState<string | null>(null);
   const [bankCandidateList, setBankCandidateList] = useState<BankCandidato[] | null>(null);
+  const [selectedBankCandidate, setSelectedBankCandidate] = useState<BankCandidato | null>(null);
   const [bankStartError, setBankStartError] = useState<string | null>(null);
   const [bankTimedOut, setBankTimedOut] = useState(false);
   const [bankConsultedOn, setBankConsultedOn] = useState<Date | null>(null);
@@ -158,6 +164,7 @@ export function PaymentModal({
       setIsPreparingPhoto(false);
       setBankJobId(null);
       setBankCandidateList(null);
+      setSelectedBankCandidate(null);
       setBankStartError(null);
       setBankTimedOut(false);
       setBankConsultedOn(null);
@@ -186,6 +193,7 @@ export function PaymentModal({
 
   const aplicarCandidato = useCallback(
     (candidato: BankCandidato) => {
+      setSelectedBankCandidate(candidato);
       if (candidato.referencia) {
         const refSanitizada = sanitizeBancolombiaReference(candidato.referencia);
         setReference(refSanitizada);
@@ -343,6 +351,7 @@ export function PaymentModal({
     clearBankTimeout();
     setBankJobId(null);
     setBankCandidateList(null);
+    setSelectedBankCandidate(null);
     setBankStartError(null);
     setBankTimedOut(false);
     setBankConsultedOn(new Date());
@@ -705,6 +714,71 @@ export function PaymentModal({
     try {
       const result = await submitSale(salePayload);
       if (result.success) {
+        const transferAmount = paymentsPayload
+          .filter((payment) => payment.method === "TRANSFERENCIA")
+          .reduce((sum, payment) => sum + payment.amount, 0);
+        const bankState = activeBankJob?.estado;
+        const candidato =
+          selectedBankCandidate ??
+          bankResult?.candidato ??
+          bankCandidates.find((item) => item.referencia === reference) ??
+          null;
+        const ambiguoConfirmadoPorOperador =
+          bankState === "ambiguo" && selectedBankCandidate !== null;
+        const verificationState =
+          bankState === "resuelto"
+            ? "verificado"
+            : ambiguoConfirmadoPorOperador
+              ? "verificado"
+              : bankState === "ambiguo"
+              ? "ambiguo"
+              : bankState === "sin_coincidencia"
+                ? "sin_coincidencia"
+                : null;
+        const verificacionCorrespondeALaVenta =
+          !result.offline &&
+          transferAmount > 0 &&
+          verifyingAmount > 0 &&
+          Math.abs(transferAmount - verifyingAmount) < 0.01 &&
+          Boolean(bankJobId && activeBankJob?.job_id === bankJobId && verificationState);
+
+        if (
+          verificacionCorrespondeALaVenta &&
+          verificationState &&
+          result.codclase &&
+          result.numfven
+        ) {
+          const fechaVenta = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Bogota",
+          }).format(new Date());
+          const duracionSegundos =
+            bankDurationSeconds ??
+            (bankVerifyStartedAt
+              ? Math.max(1, Math.round((Date.now() - bankVerifyStartedAt) / 1000))
+              : undefined);
+          const guardado = await guardarVerificacionVenta({
+            codClase: result.codclase,
+            numDocumento: result.numfven,
+            fechaVenta,
+            valor: verifyingAmount,
+            estado: verificationState,
+            jobId: bankJobId ?? undefined,
+            pagador: candidato?.pagadorNombre,
+            referencia: candidato?.referencia ?? (reference.trim() || undefined),
+            fechaMovimiento: candidato?.fecha,
+            duracionSegundos,
+          });
+          if (guardado) {
+            void mutate([tenant, `bank-ventas-verificadas:${fechaVenta}`]);
+            toast?.addToast("La verificación bancaria quedó asociada a la factura.", "success");
+          } else {
+            toast?.addToast(
+              "La venta se registró, pero no se pudo asociar la verificación. Puedes revisarla desde Movimientos.",
+              "error",
+            );
+          }
+        }
+
         if (
           !result.offline &&
           receiptPhoto &&
