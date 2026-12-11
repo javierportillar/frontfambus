@@ -858,6 +858,8 @@ export interface InvoiceItem {
   ganancia: number | null;
   margen_pct: number | null;
   cod_bodega: string | null;
+  tipo_movimiento?: string | null;
+  documento_devolucion?: string | null;
 }
 
 export interface DayInvoicePayment {
@@ -881,6 +883,7 @@ export interface DayInvoice {
   total_descuentos: number;
   total_iva: number;
   total: number;
+  total_devoluciones?: number;
   costo_total: number;
   ganancia: number | null;
   margen_pct: number | null;

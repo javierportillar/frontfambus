@@ -693,6 +693,11 @@ export function InvoiceCard({
                 gana {formatMoneyFull(invoice.ganancia)}
               </span>
             )}
+            {Boolean(invoice.total_devoluciones) && invoice.total_devoluciones! > 0 && (
+              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                Devuelto {formatMoneyFull(invoice.total_devoluciones!)}
+              </span>
+            )}
             <span className="text-sm font-bold text-text-primary">{formatMoneyFull(invoice.total)}</span>
           </span>
         </div>
@@ -805,7 +810,7 @@ export function InvoiceCard({
             {invoice.items.map((r: InvoiceItem) => {
               const abc = abcMap?.productos[r.cod_producto]?.abc;
               return (
-                <tr key={`${r.num_item}-${r.cod_producto}`} className="border-b border-border/40">
+                <tr key={`${r.num_item}-${r.cod_producto}-${r.documento_devolucion ?? "venta"}`} className="border-b border-border/40">
                   <td className="py-1 pr-1 text-center">{abc ? <AbcChip abc={abc} /> : <span className="text-text-muted">—</span>}</td>
                   <td className="px-1">
                     <button
@@ -815,10 +820,15 @@ export function InvoiceCard({
                     >
                       {r.nombre}
                       <span className="block text-[0.6rem] text-text-muted">{r.cod_producto}</span>
+                      {r.tipo_movimiento === "devolucion" && (
+                        <span className="mt-0.5 inline-flex rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[0.6rem] font-semibold text-amber-800">
+                          Devolución {r.documento_devolucion ? `· ${r.documento_devolucion}` : ""}
+                        </span>
+                      )}
                     </button>
                   </td>
                   <td className="px-1 text-right tabular-nums">{r.cantidad.toLocaleString("es-CO")}</td>
-                  <td className="px-1 text-right tabular-nums text-text-secondary">{r.costo_total > 0 ? formatMoneyFull(r.costo_total) : "—"}</td>
+                  <td className="px-1 text-right tabular-nums text-text-secondary">{Math.abs(r.costo_total) > 0 ? formatMoneyFull(r.costo_total) : "—"}</td>
                   <td className="px-1 text-right tabular-nums font-medium">{formatMoneyFull(r.total_detalle)}</td>
                   <td className="px-1 text-right tabular-nums">
                     {r.ganancia !== null ? (
