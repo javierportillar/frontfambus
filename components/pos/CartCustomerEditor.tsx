@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePOSStore } from "@/lib/pos/store";
 import { listTerceros } from "@/lib/erp/client";
 import type { Tercero } from "@/lib/erp/types";
@@ -17,7 +17,12 @@ function nombreTercero(tercero: Tercero): string {
   );
 }
 
-export function CartCustomerEditor(): JSX.Element {
+interface CartCustomerEditorProps {
+  /** Contenido que va en la misma fila, a la derecha del cliente (escritorio). */
+  children?: ReactNode;
+}
+
+export function CartCustomerEditor({ children }: CartCustomerEditorProps): JSX.Element {
   const customer = usePOSStore((state) => state.customer);
   const setCustomer = usePOSStore((state) => state.setCustomer);
   const [editing, setEditing] = useState(false);
@@ -87,27 +92,50 @@ export function CartCustomerEditor(): JSX.Element {
 
   return (
     <div className="min-w-0 flex-1">
-      <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
-        Cliente de la factura
-      </span>
-      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <span className="text-sm font-bold leading-tight text-text-primary">
-          {customer.name}
-        </span>
-        <span className="font-mono text-xs text-text-muted">NIT: {customer.nit}</span>
-        {!editing && (
-          <button
-            type="button"
-            onClick={openEditor}
-            className="rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-bold text-primary hover:bg-surface-alt"
-          >
-            Editar cliente / NIT
-          </button>
-        )}
+      {/* Fila de la cabecera del carrito: cliente + lo que venga a su lado
+          (el buscador de productos). El panel de edición ocupa todo el ancho. */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-end">
+        <div className="min-w-0 lg:w-[22rem] lg:shrink-0 xl:w-[24rem]">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
+            Cliente de la factura
+          </span>
+          <div className="mt-1 flex h-11 items-center gap-2 rounded-xl border border-border bg-surface pl-3 pr-1.5">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              aria-hidden="true"
+              className="h-4 w-4 shrink-0 text-text-muted"
+            >
+              <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" strokeLinecap="round" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            <div className="min-w-0 flex-1 leading-tight">
+              <p className="truncate text-sm font-bold text-text-primary" title={customer.name}>
+                {customer.name}
+              </p>
+              <p className="truncate font-mono text-[11px] text-text-muted">NIT: {customer.nit}</p>
+            </div>
+            <button
+              type="button"
+              onClick={editing ? () => setEditing(false) : openEditor}
+              aria-expanded={editing}
+              aria-controls="cart-customer-panel"
+              className="h-8 shrink-0 rounded-lg border border-border bg-surface-alt px-2.5 text-xs font-bold text-primary hover:border-primary/50 hover:bg-surface"
+            >
+              {editing ? "Cerrar" : "Editar cliente / NIT"}
+            </button>
+          </div>
+        </div>
+        {children ? <div className="min-w-0 flex-1">{children}</div> : null}
       </div>
 
       {editing && (
-        <div className="mt-3 space-y-3 rounded-xl border border-border bg-surface-alt/60 p-3">
+        <div
+          id="cart-customer-panel"
+          className="mt-3 space-y-3 rounded-xl border border-border bg-surface-alt/60 p-3"
+        >
           <div>
             <label className="mb-1 block text-xs font-bold text-text-secondary" htmlFor="cart-customer-search">
               Buscar cliente por NIT o nombre

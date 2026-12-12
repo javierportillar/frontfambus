@@ -164,19 +164,27 @@ test.describe("Web ERP Visual & Functional Verification", () => {
 
     // Check title and key UI elements
     await expect(page.getByRole("heading", { name: "Punto de Venta", level: 1 })).toBeVisible();
-    await expect(page.getByPlaceholder(/Filtrar por nombre, código de barras/i)).toBeVisible();
-
-    // Verify product catalog items are rendered
-    await expect(page.getByText(/Aceite Castrol Actevo/i).first()).toBeVisible();
+    const buscador = page.getByLabel(/Agregar producto/i);
+    await expect(buscador).toBeVisible();
 
     // Take desktop screenshot of empty workstation
     await page.screenshot({ path: "test-results/pos-desktop.png", fullPage: true });
 
-    // Click on a product to add it to the cart
-    await page.getByText(/Aceite Castrol Actevo/i).first().click();
+    // Typing in the cart search opens the product table (same modal as F7)
+    await buscador.fill("Aceite");
+    const modal = page.getByRole("dialog", { name: /Búsqueda de productos/i });
+    await expect(modal).toBeVisible();
+    await expect(modal.getByText(/Aceite 4T 10W40/i).first()).toBeVisible();
+    await page.screenshot({ path: "test-results/pos-search-modal.png" });
+
+    // Click on a product row to add it to the cart, then close the search
+    await modal.getByText(/Aceite 4T 10W40/i).first().click();
+    await page.keyboard.press("Escape");
 
     // Cart line item and totals appear
+    await expect(modal).toBeHidden();
     await expect(page.getByText(/Total a Pagar/i)).toBeVisible();
+    await page.screenshot({ path: "test-results/pos-cart.png", fullPage: true });
 
     // Click Cobrar button
     const payBtn = page.getByRole("button", { name: /Cobrar/i });

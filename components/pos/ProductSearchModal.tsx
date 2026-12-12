@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useId } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useId } from "react";
 import { usePOSStore } from "@/lib/pos/store";
 import { searchPOSProducts, findPOSProductByBarcode } from "@/lib/api/pos";
 import { formatMoneyFull } from "@/lib/format/currency";
@@ -12,20 +12,75 @@ interface ProductSearchModalProps {
   tenant?: string;
 }
 
+/** Límite que devuelve el backend por consulta (ver `searchPOSProducts`). */
+const LIMITE_RESULTADOS = 200;
+/** Filas que salta PageUp / PageDown. */
+const SALTO_PAGINA = 10;
+/** Por debajo de este disponible se resalta como stock bajo. */
+const STOCK_BAJO = 5;
+
+const formatoCantidad = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
+
+function stockNumerico(stock: POSProduct["stock"]): number | null {
+  if (stock === null || stock === undefined) return null;
+  const valor = Number(stock);
+  return Number.isFinite(valor) ? valor : null;
+}
+
+/** Resalta la primera aparición de `consulta` dentro de `texto`. */
+function Resaltado({ texto, consulta }: { texto: string; consulta: string }): JSX.Element {
+  const limpio = consulta.trim().toLowerCase();
+  const inicio = limpio ? texto.toLowerCase().indexOf(limpio) : -1;
+  if (inicio < 0) return <>{texto}</>;
+  const fin = inicio + limpio.length;
+  return (
+    <>
+      {texto.slice(0, inicio)}
+      <mark className="rounded-sm bg-amber-200/80 text-inherit">{texto.slice(inicio, fin)}</mark>
+      {texto.slice(fin)}
+    </>
+  );
+}
+
 export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Element | null {
   const isSearchModalOpen = usePOSStore((s) => s.isSearchModalOpen);
+  const initialQuery = usePOSStore((s) => s.searchModalInitialQuery);
   const closeSearchModal = usePOSStore((s) => s.closeSearchModal);
   const addItem = usePOSStore((s) => s.addItem);
+  const cart = usePOSStore((s) => s.cart);
   const titleId = useId();
+  const tableId = useId();
 
   const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const bodyRef = useRef<HTMLTableSectionElement>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const [query, setQuery] = useState("");
   const [products, setProducts] = useState<POSProduct[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+  const [ultimoAgregado, setUltimoAgregado] = useState<POSProduct | null>(null);
+
+  // Al abrir, arrancar con lo que el cajero ya escribió en el buscador del
+  // carrito. Se ajusta durante el render para que el campo nazca con ese texto.
+  const [wasOpen, setWasOpen] = useState(isSearchModalOpen);
+  if (wasOpen !== isSearchModalOpen) {
+    setWasOpen(isSearchModalOpen);
+    if (isSearchModalOpen) {
+      setQuery(initialQuery);
+      setSelectedIndex(0);
+      setUltimoAgregado(null);
+    }
+  }
+
+  const cantidadesEnCarrito = new Map<string, number>();
+  for (const item of cart) {
+    cantidadesEnCarrito.set(
+      item.product.sku,
+      (cantidadesEnCarrito.get(item.product.sku) ?? 0) + item.candet,
+    );
+  }
 
   // Cargar catálogo / realizar búsqueda
   useEffect(() => {
@@ -50,23 +105,32 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
     };
   }, [query, tenant]);
 
-  // Manejo de apertura del <dialog> nativo con showModal() según modern-web-guidance
-  useEffect(() => {
+  // Apertura del <dialog> nativo. En layout effect para que el campo tenga el
+  // foco antes de la siguiente tecla (el cajero viene escribiendo).
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
-    if (!dialog) return;
 
     if (isSearchModalOpen) {
-      if (!dialog.open) {
+      if (dialog && !dialog.open) {
+        const activo = document.activeElement;
+        openerRef.current = activo instanceof HTMLElement ? activo : null;
         dialog.showModal();
-        setQuery("");
-        setSelectedIndex(0);
-        setTimeout(() => inputRef.current?.focus(), 50);
+        const input = inputRef.current;
+        if (input) {
+          input.focus();
+          const fin = input.value.length;
+          input.setSelectionRange(fin, fin);
+        }
       }
-    } else {
-      if (dialog.open) {
-        dialog.close();
-      }
+      return;
     }
+
+    if (dialog?.open) dialog.close();
+    // El <dialog> se desmonta al cerrar y el navegador no devuelve el foco:
+    // regresarlo a quien abrió (normalmente el buscador del carrito).
+    const opener = openerRef.current;
+    openerRef.current = null;
+    if (opener?.isConnected) opener.focus();
   }, [isSearchModalOpen]);
 
   // Fallback para light-dismiss en navegadores que no soportan closedby="any"
@@ -89,21 +153,27 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
 
     dialog.addEventListener("click", handleClickOutside);
     return () => dialog.removeEventListener("click", handleClickOutside);
-  }, [closeSearchModal]);
+  }, [closeSearchModal, isSearchModalOpen]);
 
-  // Asegurar que el elemento seleccionado esté visible en el scroll
+  // Asegurar que la fila seleccionada esté visible en el scroll
   useEffect(() => {
-    const list = listRef.current;
-    if (!list) return;
-    const selectedEl = list.children[selectedIndex] as HTMLElement | undefined;
-    if (selectedEl) {
-      selectedEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }
+    const body = bodyRef.current;
+    if (!body) return;
+    const selectedEl = body.children[selectedIndex] as HTMLElement | undefined;
+    selectedEl?.scrollIntoView({ block: "nearest" });
   }, [selectedIndex]);
+
+  // Ocultar el aviso de "agregado" pasados unos segundos
+  useEffect(() => {
+    if (!ultimoAgregado) return;
+    const timer = setTimeout(() => setUltimoAgregado(null), 3500);
+    return () => clearTimeout(timer);
+  }, [ultimoAgregado]);
 
   function handleSelectProduct(product: POSProduct): void {
     addItem(product, 1);
     playSuccessBeep();
+    setUltimoAgregado(product);
     setQuery("");
     setSelectedIndex(0);
     setTimeout(() => inputRef.current?.focus(), 0);
@@ -144,15 +214,28 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
     inputRef.current?.select();
   }
 
+  function moverSeleccion(delta: number, ciclico: boolean): void {
+    setSelectedIndex((prev) => {
+      if (!products.length) return 0;
+      const next = prev + delta;
+      if (ciclico) return (next + products.length) % products.length;
+      return Math.min(products.length - 1, Math.max(0, next));
+    });
+  }
+
   function handleKeyDown(e: React.KeyboardEvent): void {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIndex((prev) => (products.length ? (prev + 1) % products.length : 0));
+      moverSeleccion(1, true);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedIndex((prev) =>
-        products.length ? (prev - 1 + products.length) % products.length : 0,
-      );
+      moverSeleccion(-1, true);
+    } else if (e.key === "PageDown") {
+      e.preventDefault();
+      moverSeleccion(SALTO_PAGINA, false);
+    } else if (e.key === "PageUp") {
+      e.preventDefault();
+      moverSeleccion(-SALTO_PAGINA, false);
     } else if (e.key === "Enter") {
       e.preventDefault();
       void handleEnterSubmit();
@@ -164,220 +247,294 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
 
   if (!isSearchModalOpen) return null;
 
+  const rowId = (idx: number): string => `${tableId}-fila-${idx}`;
+  const selectedProduct = products[selectedIndex];
+  const hayMasResultados = products.length >= LIMITE_RESULTADOS;
+
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="fixed inset-0 z-50 m-auto flex h-[90vh] max-h-[680px] w-[95vw] max-w-2xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface text-text-primary shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
+      className="fixed inset-0 z-50 m-auto flex h-[92vh] max-h-[860px] w-[96vw] max-w-6xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface p-0 text-text-primary shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm animate-in fade-in zoom-in-95 duration-150"
       onCancel={(e) => {
         e.preventDefault();
         closeSearchModal();
       }}
     >
-      {/* Cabecera del buscador */}
-      <div className="border-b border-border bg-surface-alt px-5 py-3.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4">
+      {/* Cabecera: título, campo de búsqueda y conteo */}
+      <div className="border-b border-border bg-surface-alt px-4 pb-3 pt-3 sm:px-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4" aria-hidden="true">
                 <circle cx="11" cy="11" r="8" />
                 <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
               </svg>
             </div>
-            <div>
-              <h2 id={titleId} className="text-base font-bold text-text-primary leading-tight">
-                Búsqueda Rápida de Productos
+            <div className="min-w-0">
+              <h2 id={titleId} className="text-base font-bold leading-tight text-text-primary">
+                Búsqueda de productos
               </h2>
-              <p className="text-xs text-text-muted">
-                Filtra por nombre, referencia SKU o código de barras
+              <p className="truncate text-xs text-text-muted">
+                Filtra por nombre, referencia o código de barras · Enter agrega la fila marcada
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={closeSearchModal}
-            className="rounded-lg p-1.5 text-text-muted hover:bg-surface hover:text-text-primary"
-            aria-label="Cerrar modal"
+            className="shrink-0 rounded-lg p-1.5 text-text-muted hover:bg-surface hover:text-text-primary"
+            aria-label="Cerrar búsqueda"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-5 w-5">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-5 w-5" aria-hidden="true">
               <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
             </svg>
           </button>
         </div>
 
-        {/* Campo de búsqueda */}
-        <div className="relative mt-3">
-          <input
-            ref={inputRef}
-            type="search"
-            data-pos-search="true"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Escribe para buscar... (ej. Aceite, Casco, 770...)"
-            className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 pl-10 text-sm font-medium text-text-primary placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-sm"
-          />
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            className="absolute left-3.5 top-3 h-4 w-4 text-text-muted"
-          >
-            <circle cx="11" cy="11" r="8" />
-            <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
-          </svg>
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                setQuery("");
-                inputRef.current?.focus();
-              }}
-              className="absolute right-3 top-2.5 rounded-md px-1.5 py-0.5 text-xs text-text-muted hover:text-text-primary"
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
+            <input
+              ref={inputRef}
+              type="search"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={tableId}
+              aria-activedescendant={selectedProduct ? rowId(selectedIndex) : undefined}
+              aria-label="Buscar producto"
+              autoComplete="off"
+              spellCheck={false}
+              data-pos-search="true"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Escribe para buscar… (ej. Aceite, Casco, 770…)"
+              className="h-11 w-full rounded-xl border border-primary/40 bg-surface pl-10 pr-20 text-sm font-medium text-text-primary shadow-sm placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 [&::-webkit-search-cancel-button]:hidden"
+            />
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              aria-hidden="true"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted"
             >
-              Borrar
-            </button>
-          )}
+              <circle cx="11" cy="11" r="8" />
+              <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
+            </svg>
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  inputRef.current?.focus();
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-xs font-semibold text-text-muted hover:bg-surface-alt hover:text-text-primary"
+              >
+                Borrar
+              </button>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center justify-between gap-3 text-xs sm:justify-end" aria-live="polite">
+            {ultimoAgregado ? (
+              <span className="flex max-w-[22rem] items-center gap-1.5 truncate rounded-lg bg-emerald-500/10 px-2.5 py-1.5 font-semibold text-emerald-800">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                  <path d="M20 6L9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span className="truncate">
+                  Agregado: {ultimoAgregado.name}
+                  {(cantidadesEnCarrito.get(ultimoAgregado.sku) ?? 0) > 1 &&
+                    ` (×${formatoCantidad.format(cantidadesEnCarrito.get(ultimoAgregado.sku) ?? 0)})`}
+                </span>
+              </span>
+            ) : (
+              <span className="whitespace-nowrap text-text-muted">
+                {isLoading ? (
+                  "Buscando…"
+                ) : (
+                  <>
+                    <strong className="font-bold text-text-secondary">{products.length}</strong>{" "}
+                    {products.length === 1 ? "registro" : "registros"}
+                    {hayMasResultados && " · afina la búsqueda para ver más"}
+                  </>
+                )}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Lista de resultados */}
-      <div className="flex-1 overflow-y-auto p-3">
+      {/* Resultados en tabla (estilo Hermes) */}
+      <div className="relative flex-1 overflow-auto">
         {isLoading && products.length === 0 ? (
           <div className="flex h-48 items-center justify-center text-sm text-text-muted">
             Buscando productos...
           </div>
         ) : products.length === 0 ? (
-          <div className="flex h-48 flex-col items-center justify-center text-center p-6">
+          <div className="flex h-48 flex-col items-center justify-center p-6 text-center">
             <svg
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               strokeWidth={1.5}
-              className="h-12 w-12 text-text-muted/60 mb-2"
+              aria-hidden="true"
+              className="mb-2 h-12 w-12 text-text-muted/60"
             >
               <circle cx="11" cy="11" r="8" />
               <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
             </svg>
             <p className="font-semibold text-text-primary">No se encontraron productos</p>
-            <p className="text-xs text-text-muted mt-1">
+            <p className="mt-1 text-xs text-text-muted">
               Verifica el término de búsqueda o el código escaneado
             </p>
           </div>
         ) : (
-          <ul ref={listRef} className="space-y-1.5" role="listbox">
-            {products.map((product, idx) => {
-              const isSelected = idx === selectedIndex;
-              const hasStock = (product.stock ?? 1) > 0;
+          <table
+            id={tableId}
+            role="grid"
+            aria-readonly="true"
+            aria-labelledby={titleId}
+            className="w-full border-separate border-spacing-0 text-sm"
+          >
+            <thead className="sticky top-0 z-10 bg-surface-alt text-left text-[11px] font-bold uppercase tracking-wide text-text-muted">
+              <tr>
+                <th scope="col" className="whitespace-nowrap border-b border-border py-2 pl-4 pr-3 sm:pl-5">Código</th>
+                <th scope="col" className="hidden whitespace-nowrap border-b border-border px-3 py-2 md:table-cell">Cód. barras</th>
+                <th scope="col" className="border-b border-border px-3 py-2">Detalle</th>
+                <th scope="col" className="hidden whitespace-nowrap border-b border-border px-3 py-2 lg:table-cell">Línea</th>
+                <th scope="col" className="hidden whitespace-nowrap border-b border-border px-3 py-2 lg:table-cell">Medida</th>
+                <th scope="col" className="hidden whitespace-nowrap border-b border-border px-3 py-2 text-right xl:table-cell">IVA</th>
+                <th scope="col" className="whitespace-nowrap border-b border-border px-3 py-2 text-right">V/Unitario</th>
+                <th scope="col" className="whitespace-nowrap border-b border-border px-3 py-2 text-right">Disponibles</th>
+                <th scope="col" className="border-b border-border py-2 pl-2 pr-4 sm:pr-5">
+                  <span className="sr-only">Agregar</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody ref={bodyRef}>
+              {products.map((product, idx) => {
+                const isSelected = idx === selectedIndex;
+                const stock = stockNumerico(product.stock);
+                const agotado = stock !== null && stock <= 0;
+                const stockBajo = stock !== null && stock > 0 && stock <= STOCK_BAJO;
+                const enCarrito = cantidadesEnCarrito.get(product.sku) ?? 0;
+                const celda = `border-b border-border/60 py-2 ${
+                  isSelected ? "bg-primary/10" : "group-hover:bg-surface-alt"
+                }`;
 
-              return (
-                <li
-                  key={product.sku}
-                  role="option"
-                  aria-selected={isSelected}
-                  onClick={() => {
-                    setSelectedIndex(idx);
-                    handleSelectProduct(product);
-                  }}
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`group flex items-center justify-between rounded-xl p-3 transition-colors cursor-pointer border ${
-                    isSelected
-                      ? "border-primary bg-primary/5 shadow-sm"
-                      : "border-transparent hover:bg-surface-alt"
-                  }`}
-                >
-                  <div className="min-w-0 flex-1 pr-3">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="font-mono text-xs font-bold text-text-secondary bg-surface-dark-alt/10 px-1.5 py-0.5 rounded">
-                        {product.sku}
-                      </span>
+                return (
+                  <tr
+                    key={product.sku}
+                    id={rowId(idx)}
+                    aria-selected={isSelected}
+                    onClick={() => {
+                      setSelectedIndex(idx);
+                      handleSelectProduct(product);
+                    }}
+                    onMouseEnter={() => setSelectedIndex(idx)}
+                    className={`group scroll-mt-9 cursor-pointer ${
+                      agotado ? "text-text-muted" : "text-text-primary"
+                    }`}
+                  >
+                    <td
+                      className={`${celda} whitespace-nowrap pl-4 pr-3 font-mono text-xs font-bold sm:pl-5 ${
+                        isSelected ? "shadow-[inset_3px_0_0_0_var(--color-primary)]" : ""
+                      }`}
+                    >
+                      <Resaltado texto={product.sku} consulta={query} />
+                    </td>
+                    <td className={`${celda} hidden whitespace-nowrap px-3 font-mono text-xs text-text-muted md:table-cell`}>
+                      {product.barcode ? <Resaltado texto={product.barcode} consulta={query} /> : "—"}
+                    </td>
+                    <td className={`${celda} w-full max-w-0 px-3`}>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="truncate font-semibold" title={product.name}>
+                          <Resaltado texto={product.name} consulta={query} />
+                        </span>
+                        {enCarrito > 0 && (
+                          <span
+                            className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 font-mono text-[10px] font-black text-primary-fg"
+                            title={`${formatoCantidad.format(enCarrito)} en el carrito`}
+                          >
+                            ×{formatoCantidad.format(enCarrito)}
+                          </span>
+                        )}
+                      </div>
                       {product.brand && (
-                        <span className="text-[11px] font-semibold text-text-muted">
-                          {product.brand}
+                        <p className="truncate text-[11px] text-text-muted">{product.brand}</p>
+                      )}
+                    </td>
+                    <td className={`${celda} hidden whitespace-nowrap px-3 text-xs text-text-secondary lg:table-cell`}>
+                      {product.category ?? "—"}
+                    </td>
+                    <td className={`${celda} hidden whitespace-nowrap px-3 text-xs text-text-secondary lg:table-cell`}>
+                      {product.unit ?? "UND"}
+                    </td>
+                    <td className={`${celda} hidden whitespace-nowrap px-3 text-right text-xs tabular-nums text-text-secondary xl:table-cell`}>
+                      {product.vatPct ? `${product.vatPct}%` : "—"}
+                    </td>
+                    <td className={`${celda} whitespace-nowrap px-3 text-right font-bold tabular-nums`}>
+                      {formatMoneyFull(product.price)}
+                    </td>
+                    <td className={`${celda} whitespace-nowrap px-3 text-right tabular-nums`}>
+                      {stock === null ? (
+                        <span className="text-text-muted">—</span>
+                      ) : agotado ? (
+                        <span className="rounded bg-rose-500/10 px-1.5 py-0.5 text-xs font-bold text-rose-700">
+                          Agotado
+                        </span>
+                      ) : (
+                        <span className={stockBajo ? "font-bold text-amber-700" : "text-text-secondary"}>
+                          {formatoCantidad.format(stock)}
                         </span>
                       )}
-                      {product.barcode && (
-                        <span className="hidden sm:inline font-mono text-[10px] text-text-muted">
-                          [{product.barcode}]
-                        </span>
-                      )}
-                      <span
-                        className={`text-[10px] font-semibold px-1.5 py-0.2 rounded-full ${
-                          hasStock
-                            ? "bg-emerald-500/10 text-emerald-700"
-                            : "bg-rose-500/10 text-rose-700"
+                    </td>
+                    <td className={`${celda} whitespace-nowrap pl-2 pr-4 text-right sm:pr-5`}>
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelectProduct(product);
+                        }}
+                        aria-label={`Agregar ${product.name}`}
+                        title="Agregar al carrito"
+                        className={`inline-flex h-7 w-7 items-center justify-center rounded-lg text-base font-black leading-none transition-all active:scale-95 ${
+                          isSelected
+                            ? "bg-primary text-primary-fg shadow-sm"
+                            : "border border-border bg-surface text-text-secondary group-hover:border-primary/50 group-hover:text-primary"
                         }`}
                       >
-                        {hasStock ? `Stock: ${product.stock ?? "Disp."}` : "Agotado"}
-                      </span>
-                    </div>
-
-                    <p className="truncate text-sm font-semibold text-text-primary">
-                      {product.name}
-                    </p>
-
-                    <div className="flex items-center gap-2 mt-0.5 text-xs text-text-muted">
-                      <span>{product.category ?? "General"}</span>
-                      {product.vatPct !== undefined && product.vatPct > 0 && (
-                        <span>• IVA {product.vatPct}%</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-3 shrink-0">
-                    <div className="text-right">
-                      <div className="text-base font-extrabold text-primary">
-                        {formatMoneyFull(product.price)}
-                      </div>
-                      <span className="text-[10px] text-text-muted">
-                        /{product.unit ?? "UND"}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSelectProduct(product);
-                      }}
-                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-fg shadow-sm hover:bg-primary-dark active:scale-95 transition-all"
-                    >
-                      + Agregar
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                        +
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
       </div>
 
       {/* Footer con atajos de teclado */}
-      <div className="border-t border-border bg-surface-alt px-5 py-2.5">
-        <div className="flex flex-wrap items-center justify-between text-xs text-text-muted">
-          <div className="flex items-center gap-4">
-            <span>
-              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-xs">
-                ↑/↓
-              </kbd>{" "}
-              Navegar
-            </span>
-            <span>
-              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-xs">
-                Enter
-              </kbd>{" "}
-              Agregar al carrito
-            </span>
-            <span>
-              <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-xs">
-                Esc
-              </kbd>{" "}
-              Cerrar
-            </span>
-          </div>
-          <span className="text-[11px] text-text-muted">
-            {products.length} productos disponibles
+      <div className="border-t border-border bg-surface-alt px-4 py-2 sm:px-5">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
+          <span>
+            <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-xs">↑/↓</kbd>{" "}
+            Navegar
+          </span>
+          <span className="hidden sm:inline">
+            <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-xs">RePág/AvPág</kbd>{" "}
+            Saltar {SALTO_PAGINA}
+          </span>
+          <span>
+            <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-xs">Enter</kbd>{" "}
+            Agregar al carrito
+          </span>
+          <span>
+            <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-xs">Esc</kbd>{" "}
+            Cerrar
           </span>
         </div>
       </div>
