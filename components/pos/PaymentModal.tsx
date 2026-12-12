@@ -35,7 +35,8 @@ import {
 } from "@/lib/pos/imageCompression";
 import { listTerceros } from "@/lib/erp/client";
 import type { Tercero } from "@/lib/erp/types";
-import type { PaymentMethod, PaymentEntry, SalePayload } from "@/lib/pos/types";
+import { documentoHabilitado } from "@/lib/pos/types";
+import type { Customer, PaymentMethod, PaymentEntry, SalePayload } from "@/lib/pos/types";
 import { useToastOptional } from "@/lib/ui/Toast";
 
 interface PaymentModalProps {
@@ -59,6 +60,76 @@ const CODIGOS_PAUSA_BANCARIA = new Set(["banco_pide_esperar", "acceso_en_pausa"]
 function esErrorDePausaBancaria(codigo: string | null | undefined): boolean {
   return typeof codigo === "string" && CODIGOS_PAUSA_BANCARIA.has(codigo);
 }
+
+interface MetodoPagoInfo {
+  id: PaymentMethod;
+  /** Nombre corto en la tarjeta de "Una forma de pago". */
+  etiqueta: string;
+  /** Nombre en el reparto de "Varias formas de pago". */
+  nombre: string;
+  /** Código de la forma de pago en sgHermes. */
+  codigo: string;
+  icono: string;
+  /** Color del tramo en la barra de reparto. */
+  barra: string;
+  /** Punto de color que liga cada fila con su tramo de la barra. */
+  punto: string;
+  /** Texto de ayuda para la referencia del pago. */
+  ayudaReferencia: string;
+}
+
+const METODOS_PAGO: readonly MetodoPagoInfo[] = [
+  {
+    id: "EFECTIVO",
+    etiqueta: "Efectivo",
+    nombre: "Efectivo",
+    codigo: "F01",
+    icono: "💵",
+    barra: "bg-emerald-500",
+    punto: "bg-emerald-500",
+    ayudaReferencia: "Opcional",
+  },
+  {
+    id: "DATAFONO",
+    etiqueta: "Datáfono / Tarjeta",
+    nombre: "Datáfono / Tarjeta",
+    codigo: "F03",
+    icono: "💳",
+    barra: "bg-sky-500",
+    punto: "bg-sky-500",
+    ayudaReferencia: "N.º de aprobación o voucher",
+  },
+  {
+    id: "TRANSFERENCIA",
+    etiqueta: "Transferencia",
+    nombre: "Transferencia / Banco",
+    codigo: "F07",
+    icono: "📱",
+    barra: "bg-violet-500",
+    punto: "bg-violet-500",
+    ayudaReferencia: "Ej. Ref 0092055984",
+  },
+  {
+    id: "CREDITO",
+    etiqueta: "A Crédito",
+    nombre: "Crédito / Cartera",
+    codigo: "F10",
+    icono: "📝",
+    barra: "bg-amber-500",
+    punto: "bg-amber-500",
+    ayudaReferencia: "Opcional",
+  },
+];
+
+const METODO_POR_ID = Object.fromEntries(
+  METODOS_PAGO.map((m) => [m.id, m]),
+) as Record<PaymentMethod, MetodoPagoInfo>;
+
+function metodoPago(id: PaymentMethod): MetodoPagoInfo {
+  return METODO_POR_ID[id] ?? METODO_POR_ID.EFECTIVO;
+}
+
+const formatoCantidad = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 3 });
 
 export function PaymentModal({
   tenant = "motoshop",
@@ -84,6 +155,7 @@ export function PaymentModal({
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cashInputRef = useRef<HTMLInputElement>(null);
+  const splitAmountInputRef = useRef<HTMLInputElement>(null);
 
   const totals = getTotals();
 
@@ -140,6 +212,16 @@ export function PaymentModal({
   const bankTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const customerDirtyRef = useRef(false);
   const appliedCandidateRef = useRef<string | null>(null);
+  /**
+   * Cliente que había antes de que la verificación bancaria pusiera el nombre
+   * del pagador. Ese nombre vale sólo para la venta verificada: al cerrar el
+   * cobro (vendida o cancelada) el carrito vuelve a este cliente, para que la
+   * siguiente factura con NIT 222222222 no salga a nombre del pagador.
+   */
+  const clienteAntesDelPagadorRef = useRef<{
+    original: Customer;
+    nombrePagador: string;
+  } | null>(null);
 
   function clearReceiptPhoto(): void {
     setReceiptPhoto((prev) => {
@@ -194,6 +276,19 @@ export function PaymentModal({
     }
   }, [isPaymentModalOpen, totals.total]);
 
+  // Al cerrar el cobro se quita el nombre del pagador que puso el banco.
+  useEffect(() => {
+    if (isPaymentModalOpen) return;
+    const previo = clienteAntesDelPagadorRef.current;
+    clienteAntesDelPagadorRef.current = null;
+    if (!previo) return;
+    const actual = usePOSStore.getState().customer;
+    // Si el cajero eligió otro cliente después de verificar, se respeta.
+    if (actual.nit === previo.original.nit && actual.name === previo.nombrePagador) {
+      setCustomer(previo.original);
+    }
+  }, [isPaymentModalOpen, setCustomer]);
+
   // ── Verificación bancaria ────────────────────────────────────────────
   const { data: bankJob, error: bankJobError } = useBankVerification(bankJobId, {
     refreshInterval: bankTimedOut
@@ -221,11 +316,25 @@ export function PaymentModal({
         );
       }
       if (!customerDirtyRef.current && candidato.pagadorNombre) {
-        setCustomer({ ...customer, name: candidato.pagadorNombre });
+        const actual = usePOSStore.getState().customer;
+        const previo = clienteAntesDelPagadorRef.current;
+        // Si se elige otro candidato, el cliente a restaurar sigue siendo el de antes
+        // de la primera verificación, no el pagador anterior.
+        const original =
+          previo &&
+          actual.nit === previo.original.nit &&
+          actual.name === previo.nombrePagador
+            ? previo.original
+            : actual;
+        clienteAntesDelPagadorRef.current = {
+          original,
+          nombrePagador: candidato.pagadorNombre,
+        };
+        setCustomer({ ...actual, name: candidato.pagadorNombre });
         setCustomerName(candidato.pagadorNombre);
       }
     },
-    [customer, setCustomer],
+    [setCustomer],
   );
 
   const bankResult = resultadoDelJob(activeBankJob);
@@ -511,8 +620,53 @@ export function PaymentModal({
   const splitSummary = calculateSplitPayments(totals.total, splitPayments);
   const isMultiPaymentValid = splitSummary.isBalanced && splitPayments.length > 0;
 
+  // Reparto entre formas de pago, en lenguaje de caja: cuánto falta o sobra.
+  const faltaPorCubrir = Math.max(0, splitSummary.remainingDifference);
+  const sobranteDePagos = Math.max(0, -splitSummary.remainingDifference);
+  // Si sobra, la barra se escala a lo pagado para que nunca pase del 100 %.
+  const baseBarraReparto = Math.max(totals.total, splitSummary.totalPaid, 1);
+  const porcentajeCubierto =
+    totals.total > 0
+      ? Math.min(100, Math.round((splitSummary.totalPaid / totals.total) * 100))
+      : 0;
+  const metodoNuevoPago = metodoPago(newSplitMethod);
+
+  function porcentajeDelTotal(valor: number): number {
+    return totals.total > 0 ? Math.round((valor / totals.total) * 100) : 0;
+  }
+
+  const puedeCobrar = paymentMode === "UNA_FORMA" ? isCashComplete : isMultiPaymentValid;
+
+  // Lo que el cajero necesita leer al lado del botón Cobrar.
+  const avisoCobro: { texto: string; tono: "pendiente" | "listo" | "error" } | null =
+    paymentMode === "VARIAS_FORMAS"
+      ? splitPayments.length === 0
+        ? { texto: "Agrega al menos un pago", tono: "pendiente" }
+        : sobranteDePagos > 0
+          ? { texto: `Los pagos superan el total por ${formatMoneyFull(sobranteDePagos)}`, tono: "error" }
+          : faltaPorCubrir > 0
+            ? { texto: `Falta asignar ${formatMoneyFull(faltaPorCubrir)}`, tono: "pendiente" }
+            : { texto: `Pagos completos (${splitPayments.length})`, tono: "listo" }
+      : selectedMethod === "EFECTIVO"
+        ? cashReceived < totals.total
+          ? { texto: `Faltan ${formatMoneyFull(totals.total - cashReceived)} de efectivo`, tono: "pendiente" }
+          : change > 0
+            ? { texto: `Devolver ${formatMoneyFull(change)}`, tono: "listo" }
+            : null
+        : null;
+
   function handleAddCashShortcut(amount: number): void {
     setCashReceived((prev) => (prev > 0 ? prev + amount : amount));
+  }
+
+  /** Deja el valor listo para escribir el siguiente pago sin usar el mouse. */
+  function enfocarValorDelPago(): void {
+    setTimeout(() => {
+      const input = splitAmountInputRef.current;
+      if (!input) return;
+      input.focus();
+      input.select();
+    }, 0);
   }
 
   function handleAddSplitPayment(): void {
@@ -532,6 +686,7 @@ export function PaymentModal({
     setNewSplitReference("");
     const nextSummary = calculateSplitPayments(totals.total, nextList);
     setNewSplitAmount(Math.max(0, nextSummary.remainingDifference));
+    enfocarValorDelPago();
   }
 
   function handleRemoveSplitPayment(id: string): void {
@@ -539,6 +694,19 @@ export function PaymentModal({
     setSplitPayments(nextList);
     const nextSummary = calculateSplitPayments(totals.total, nextList);
     setNewSplitAmount(Math.max(0, nextSummary.remainingDifference));
+    enfocarValorDelPago();
+  }
+
+  function handleSelectPaymentMode(mode: "UNA_FORMA" | "VARIAS_FORMAS"): void {
+    setPaymentMode(mode);
+    if (mode === "VARIAS_FORMAS") {
+      if (splitPayments.length === 0) {
+        setNewSplitAmount(totals.total);
+      }
+      enfocarValorDelPago();
+    } else {
+      setTimeout(() => cashInputRef.current?.focus(), 0);
+    }
   }
 
   function handleSelectConsumidorFinal(): void {
@@ -864,107 +1032,112 @@ export function PaymentModal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="ops-readable pos-payment-dialog fixed inset-0 z-50 m-auto flex h-[92vh] max-h-[760px] w-[95vw] max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-surface text-text-primary shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
+      className="ops-readable pos-payment-dialog fixed inset-0 z-50 m-auto flex h-[94vh] max-h-[880px] w-[96vw] max-w-none flex-col sm:w-[90vw] overflow-hidden rounded-3xl border border-border bg-surface text-text-primary shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
       onCancel={(e) => {
         e.preventDefault();
         closePaymentModal();
       }}
     >
-      {/* Cabecera de Cobro */}
-      <div className="pos-payment-header shrink-0 border-b border-border bg-surface-dark px-6 py-4 text-text-inverse">
-        <div className="pos-payment-header-main flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="pos-payment-header-icon flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-fg shadow-md">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-5 w-5">
-                <rect x="2" y="5" width="20" height="14" rx="2" />
-                <line x1="2" y1="10" x2="22" y2="10" />
-              </svg>
+      {/* Cabecera: título y total en una sola franja para dejar el alto al pago */}
+      <div className="pos-payment-header shrink-0 border-b border-border bg-surface-dark px-5 py-4 text-text-inverse sm:px-6">
+        <div className="pos-payment-header-main flex flex-wrap items-center gap-x-4 gap-y-3">
+          <div className="pos-payment-header-icon order-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-fg shadow-md">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-5 w-5">
+              <rect x="2" y="5" width="20" height="14" rx="2" />
+              <line x1="2" y1="10" x2="22" y2="10" />
+            </svg>
+          </div>
+          <div className="order-2 min-w-0 flex-1">
+            <h2 id={titleId} className="pos-payment-header-title text-xl font-black tracking-tight text-text-inverse leading-tight">
+              Finalizar Venta y Cobro
+            </h2>
+            <p className="pos-payment-header-subtitle text-sm text-text-muted">
+              {cart.length} {cart.length === 1 ? "ítem" : "ítems"} •{" "}
+              {totals.itemCount % 1 === 0 ? totals.itemCount : Number(totals.itemCount.toFixed(3))}{" "}
+              {totals.itemCount === 1 ? "unidad" : "unidades/peso"}
+            </p>
+          </div>
+
+          {/* Total a cobrar: siempre visible, aunque el cuerpo haga scroll */}
+          <div className="pos-payment-total-card order-4 w-full rounded-2xl bg-surface-dark-alt/80 px-4 py-2.5 sm:order-3 sm:w-auto sm:bg-transparent sm:p-0 sm:text-right">
+            <span className="pos-payment-total-label block text-xs font-bold uppercase tracking-widest text-text-muted">
+              Total a Cobrar
+            </span>
+            <div className="pos-payment-total-amount text-4xl font-black leading-tight tracking-tight text-primary tabular-nums sm:text-5xl">
+              {formatMoneyFull(totals.total)}
             </div>
-            <div>
-              <h2 id={titleId} className="pos-payment-header-title text-lg font-black tracking-tight text-text-inverse leading-tight">
-                Finalizar Venta y Cobro
-              </h2>
-              <p className="pos-payment-header-subtitle text-xs text-text-muted">
-                {cart.length} ítems • {totals.itemCount % 1 === 0 ? totals.itemCount : Number(totals.itemCount.toFixed(3))} {totals.itemCount === 1 ? "unidad" : "unidades/peso"}
-              </p>
+            <div className="pos-payment-total-details flex flex-wrap gap-x-3 text-xs text-text-muted sm:justify-end lg:hidden">
+              <span>Subtotal: {formatMoneyFull(totals.subtotal)}</span>
+              {totals.totalDiscount > 0 && (
+                <span>• Dcto: -{formatMoneyFull(totals.totalDiscount)}</span>
+              )}
+              {totals.totalVat > 0 && (
+                <span>• IVA: +{formatMoneyFull(totals.totalVat)}</span>
+              )}
             </div>
           </div>
+
           <button
             type="button"
             onClick={closePaymentModal}
-            className="rounded-lg p-1.5 text-text-muted hover:bg-surface-dark-alt hover:text-text-inverse"
+            className="order-3 self-start rounded-lg p-1.5 text-text-muted hover:bg-surface-dark-alt hover:text-text-inverse sm:order-4 sm:self-center"
             aria-label="Cerrar modal de cobro"
           >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-5 w-5">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-6 w-6">
               <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
             </svg>
           </button>
         </div>
-
-        {/* Display Gigante del Total a Pagar */}
-        <div className="pos-payment-total-card mt-4 rounded-2xl border border-surface-dark-alt bg-surface-dark-alt/80 p-4 text-center">
-          <span className="pos-payment-total-label text-xs font-bold uppercase tracking-widest text-text-muted">
-            Total a Cobrar
-          </span>
-          <div className="pos-payment-total-amount mt-0.5 text-4xl font-black tracking-tight text-primary">
-            {formatMoneyFull(totals.total)}
-          </div>
-          <div className="pos-payment-total-details mt-1 flex items-center justify-center gap-3 text-xs text-text-muted">
-            <span>Subtotal: {formatMoneyFull(totals.subtotal)}</span>
-            {totals.totalDiscount > 0 && (
-              <span>• Dcto: -{formatMoneyFull(totals.totalDiscount)}</span>
-            )}
-            {totals.totalVat > 0 && (
-              <span>• IVA: +{formatMoneyFull(totals.totalVat)}</span>
-            )}
-          </div>
-        </div>
       </div>
 
-      {/* Cuerpo del formulario con scroll */}
-      <div className="pos-payment-body min-h-0 flex flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-6 py-4">
-        {errorMessage && (
-          <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs font-semibold text-rose-700">
-            {errorMessage}
-          </div>
-        )}
-
+      {/* Cuerpo: resumen de la venta a la izquierda, pago a la derecha */}
+      <div className="pos-payment-body min-h-0 flex-1 overflow-y-auto overscroll-contain lg:grid lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:overflow-hidden">
+        <aside className="pos-payment-aside flex flex-col gap-4 border-b border-border bg-surface-alt/50 p-4 sm:p-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain lg:border-b-0 lg:border-r">
         {/* Sección de Cliente y Tipo de Documento */}
-        <div className="pos-payment-customer-card rounded-2xl border border-border bg-surface-alt/70 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4 text-text-muted">
-                <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
-                <circle cx="12" cy="7" r="4" />
-              </svg>
-              <span className="text-xs font-bold uppercase tracking-wide text-text-secondary">
-                Cliente y Comprobante
-              </span>
+        <div className="pos-payment-customer-card rounded-2xl border border-border bg-surface p-4 shadow-xs">
+          <div className="flex items-center gap-2">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4 text-text-muted">
+              <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            <span className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+              Cliente y Comprobante
+            </span>
+          </div>
+
+          {!isEditingCustomer && (
+            <div className="mt-2.5 min-w-0">
+              <p className="truncate text-base font-black text-text-primary" title={customer.name}>
+                {customer.name}
+              </p>
+              <p className="font-mono text-sm text-text-muted">NIT {customer.nit}</p>
             </div>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleSelectConsumidorFinal}
-                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition-all ${
-                  customer.nit === "222222222"
-                    ? "bg-primary text-primary-fg shadow-xs"
-                    : "bg-surface border border-border text-text-secondary hover:bg-surface-alt hover:text-text-primary"
-                }`}
-                title="Asignar Consumidor Final (NIT 222222222)"
-              >
-                👤 Consumidor Final
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsEditingCustomer(!isEditingCustomer);
-                  setShowManualCustomerInput(false);
-                }}
-                className="rounded-lg bg-surface border border-border px-2.5 py-1 text-xs font-bold text-primary hover:bg-surface-alt transition-colors"
-              >
-                {isEditingCustomer ? "Cerrar" : "🔍 Buscar / Cambiar"}
-              </button>
-            </div>
+          )}
+
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleSelectConsumidorFinal}
+              className={`rounded-xl px-2.5 py-2 text-xs font-bold transition-all ${
+                customer.nit === "222222222"
+                  ? "bg-primary text-primary-fg shadow-xs"
+                  : "bg-surface border border-border text-text-secondary hover:bg-surface-alt hover:text-text-primary"
+              }`}
+              title="Asignar Consumidor Final (NIT 222222222)"
+            >
+              Consumidor final
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditingCustomer(!isEditingCustomer);
+                setShowManualCustomerInput(false);
+              }}
+              aria-expanded={isEditingCustomer}
+              className="rounded-xl bg-surface border border-border px-2.5 py-2 text-xs font-bold text-primary hover:bg-surface-alt transition-colors"
+            >
+              {isEditingCustomer ? "Cerrar búsqueda" : "Cambiar cliente"}
+            </button>
           </div>
 
           {isEditingCustomer ? (
@@ -1075,72 +1248,134 @@ export function PaymentModal({
                 )}
               </div>
             </div>
-          ) : (
-            <div className="mt-2 flex flex-wrap items-center justify-between text-xs gap-2">
-              <div>
-                <span className="font-bold text-text-primary">{customer.name}</span>{" "}
-                <span className="font-mono text-text-muted">({customer.nit})</span>
-              </div>
-              <div className="flex items-center gap-2">
-                <label htmlFor="docTypeSelect" className="sr-only">Tipo de comprobante</label>
-                <select
-                  id="docTypeSelect"
-                  value={documentType}
-                  title="Facturación electrónica deshabilitada: el negocio emite sólo POS"
-                  onChange={(e) => setDocumentType(e.target.value as typeof documentType)}
-                  className="rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-bold text-text-secondary focus:border-primary focus:outline-none"
-                >
-                  {/* Deshabilitada a propósito: sólo POS hasta que Hermes
-                      habilite la DIAN. */}
-                  <option value="FACTURA_VENTA" disabled>
-                    Factura Electrónica / Venta (DIAN: no habilitada)
-                  </option>
-                  <option value="POS_TICKET">Ticket Tirilla POS</option>
-                  <option value="REMISION">Remisión de Entrega</option>
-                  <option value="COTIZACION">Cotización</option>
-                </select>
-              </div>
-            </div>
-          )}
+          ) : null}
+
+          <div className="mt-3">
+            <label htmlFor="docTypeSelect" className="mb-1 block text-xs font-bold text-text-muted">
+              Tipo de comprobante
+            </label>
+            <select
+              id="docTypeSelect"
+              value={documentType}
+              title="El negocio emite sólo Ticket Tirilla POS"
+              onChange={(e) => setDocumentType(e.target.value as typeof documentType)}
+              className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm font-bold text-text-primary focus:border-primary focus:outline-none"
+            >
+              {/* Sólo Ticket Tirilla POS es seleccionable: ver DOCUMENTOS_HABILITADOS. */}
+              <option value="FACTURA_VENTA" disabled={!documentoHabilitado("FACTURA_VENTA")}>
+                Factura Electrónica / Venta (DIAN: no habilitada)
+              </option>
+              <option value="POS_TICKET" disabled={!documentoHabilitado("POS_TICKET")}>
+                Ticket Tirilla POS
+              </option>
+              <option value="REMISION" disabled={!documentoHabilitado("REMISION")}>
+                Remisión de Entrega (no habilitada)
+              </option>
+              <option value="COTIZACION" disabled={!documentoHabilitado("COTIZACION")}>
+                Cotización (no habilitada)
+              </option>
+            </select>
+          </div>
         </div>
 
-        {/* Selector de Modo: Una forma de pago vs Varias formas de pago (sgHermes) */}
-        <div className="pos-payment-mode-card flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface-alt/70 p-2.5">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
-              Modo de Cobro:
+        {/* Lo que se está cobrando: sólo en pantallas anchas, donde sobra alto */}
+        <div className="hidden min-h-[9rem] flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs lg:flex">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
+            <span className="text-xs font-bold uppercase tracking-wide text-text-secondary">
+              Productos
+            </span>
+            <span className="rounded-full bg-surface-alt px-2 py-0.5 text-xs font-bold text-text-muted tabular-nums">
+              {cart.length}
             </span>
           </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPaymentMode("UNA_FORMA")}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                paymentMode === "UNA_FORMA"
-                  ? "bg-primary text-primary-fg shadow-xs"
-                  : "bg-surface border border-border text-text-muted hover:text-text-primary"
-              }`}
-            >
-              <span>🔘</span>
-              <span>Una forma de pago</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setPaymentMode("VARIAS_FORMAS");
-                if (splitPayments.length === 0) {
-                  setNewSplitAmount(totals.total);
-                }
-              }}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
-                paymentMode === "VARIAS_FORMAS"
-                  ? "bg-primary text-primary-fg shadow-xs"
-                  : "bg-surface border border-border text-text-muted hover:text-text-primary"
-              }`}
-            >
-              <span>📑</span>
-              <span>Varias formas de pago (sgHermes)</span>
-            </button>
+          <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+            {cart.map((item) => (
+              <li key={item.id} className="flex items-start justify-between gap-3 px-4 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-text-primary" title={item.product.name}>
+                    {item.product.name}
+                  </p>
+                  <p className="text-xs text-text-muted tabular-nums">
+                    {formatoCantidad.format(item.candet)} × {formatMoneyFull(item.valuni)}
+                  </p>
+                </div>
+                <span className="shrink-0 text-sm font-bold text-text-primary tabular-nums">
+                  {formatMoneyFull(item.totdet)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <dl className="space-y-1 border-t border-border bg-surface-alt/60 px-4 py-3 text-sm">
+            <div className="flex justify-between text-text-secondary">
+              <dt>Subtotal</dt>
+              <dd className="tabular-nums">{formatMoneyFull(totals.subtotal)}</dd>
+            </div>
+            {totals.totalDiscount > 0 && (
+              <div className="flex justify-between text-text-secondary">
+                <dt>Descuento</dt>
+                <dd className="tabular-nums">-{formatMoneyFull(totals.totalDiscount)}</dd>
+              </div>
+            )}
+            {totals.totalVat > 0 && (
+              <div className="flex justify-between text-text-secondary">
+                <dt>IVA</dt>
+                <dd className="tabular-nums">+{formatMoneyFull(totals.totalVat)}</dd>
+              </div>
+            )}
+            {totals.totalIpo > 0 && (
+              <div className="flex justify-between text-text-secondary">
+                <dt>Impoconsumo</dt>
+                <dd className="tabular-nums">+{formatMoneyFull(totals.totalIpo)}</dd>
+              </div>
+            )}
+            <div className="flex justify-between border-t border-border pt-1.5 text-base font-black text-text-primary">
+              <dt>Total</dt>
+              <dd className="tabular-nums">{formatMoneyFull(totals.total)}</dd>
+            </div>
+          </dl>
+        </div>
+        </aside>
+
+        <section
+          aria-label="Pago"
+          className="pos-payment-main @container flex flex-col gap-4 p-4 sm:p-5 lg:min-h-0 lg:overflow-y-auto lg:overscroll-contain"
+        >
+        {/* Selector de Modo: Una forma de pago vs Varias formas de pago (sgHermes) */}
+        <div className="pos-payment-mode-card" role="group" aria-label="Modo de cobro">
+          <span className="mb-2 block text-xs font-bold uppercase tracking-wider text-text-muted">
+            Modo de cobro
+          </span>
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-surface-alt p-1.5">
+            {(
+              [
+                { id: "UNA_FORMA", titulo: "Una forma de pago", ayuda: "Un solo método cubre el total" },
+                { id: "VARIAS_FORMAS", titulo: "Varias formas de pago", ayuda: "Divide el total entre métodos" },
+              ] as const
+            ).map((modo) => {
+              const activo = paymentMode === modo.id;
+              return (
+                <button
+                  key={modo.id}
+                  type="button"
+                  aria-pressed={activo}
+                  onClick={() => handleSelectPaymentMode(modo.id)}
+                  className={`flex flex-col items-center justify-center rounded-xl px-3 py-2.5 text-center transition-all ${
+                    activo
+                      ? "bg-primary text-primary-fg shadow-sm"
+                      : "text-text-secondary hover:bg-surface hover:text-text-primary"
+                  }`}
+                >
+                  <span className="text-sm font-black">{modo.titulo}</span>
+                  <span
+                    className={`hidden text-xs font-medium sm:block ${
+                      activo ? "text-primary-fg/80" : "text-text-muted"
+                    }`}
+                  >
+                    {modo.ayuda}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         </div>
 
@@ -1148,236 +1383,327 @@ export function PaymentModal({
           /* ======================================================== */
           /* MODO VARIAS FORMAS DE PAGO (sgHermes FORMAS DE PAGO)     */
           /* ======================================================== */
-          <div className="space-y-3.5">
-            {/* Formulario de agregar pago parcial */}
-            <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-1">
-                <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
-                  <span>➕</span>
-                  <span>Añadir Forma de Pago</span>
-                </span>
-                <span className="text-[11px] font-semibold text-text-muted">
-                  Saldo pendiente por cubrir:{" "}
-                  <strong
-                    className={
-                      splitSummary.remainingDifference > 0
-                        ? "text-amber-800 font-bold"
-                        : "text-emerald-800 font-bold"
-                    }
-                  >
-                    {formatMoneyFull(Math.max(0, splitSummary.remainingDifference))}
-                  </strong>
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                {/* Selector de Método */}
-                <div className="sm:col-span-4">
-                  <label
-                    htmlFor="newSplitMethodSelect"
-                    className="text-[11px] font-bold text-text-muted block mb-1"
-                  >
-                    Forma de Pago
-                  </label>
-                  <select
-                    id="newSplitMethodSelect"
-                    value={newSplitMethod}
-                    onChange={(e) => setNewSplitMethod(e.target.value as PaymentMethod)}
-                    className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs font-bold text-text-primary focus:border-primary focus:outline-none"
-                  >
-                    <option value="EFECTIVO">💵 EFECTIVO (F01)</option>
-                    <option value="TRANSFERENCIA">📱 TRANSFERENCIA / BANCO (F07)</option>
-                    <option value="DATAFONO">💳 DATÁFONO / TARJETA (F03)</option>
-                    <option value="CREDITO">📝 CRÉDITO / CARTERA (F10)</option>
-                  </select>
+          <div className="grid gap-4 @5xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] @5xl:items-start">
+            {/* Reparto del total entre las formas de pago (detapago de sgHermes) */}
+            <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-xs">
+              <div className="space-y-3 p-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-text-secondary">
+                    Reparto del pago
+                  </span>
+                  <span className="text-xs font-semibold text-text-muted">
+                    {splitPayments.length} {splitPayments.length === 1 ? "pago" : "pagos"} ·{" "}
+                    {porcentajeCubierto}% cubierto
+                  </span>
                 </div>
 
-                {/* Monto a abonar */}
-                <div className="sm:col-span-4">
-                  <label
-                    htmlFor="newSplitAmountInput"
-                    className="text-[11px] font-bold text-text-muted block mb-1"
-                  >
-                    Valor a Aplicar (COP)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-2 text-xs font-bold text-text-muted">
-                      $
-                    </span>
-                    <input
-                      id="newSplitAmountInput"
-                      type="number"
-                      step="50"
-                      onWheel={(event) => event.currentTarget.blur()}
-                      value={newSplitAmount || ""}
-                      onChange={(e) =>
-                        setNewSplitAmount(Math.max(0, parseInt(e.target.value, 10) || 0))
-                      }
-                      placeholder="0"
-                      className="w-full rounded-xl border border-border bg-surface px-3 py-2 pl-7 text-xs font-black text-text-primary focus:border-primary focus:outline-none tabular-nums"
+                {/* Barra: cada tramo es un pago, con el color de su método */}
+                <div
+                  role="img"
+                  aria-label={`Cubierto ${formatMoneyFull(Math.min(splitSummary.totalPaid, totals.total))} de ${formatMoneyFull(totals.total)}`}
+                  className={`flex h-5 w-full overflow-hidden rounded-full bg-surface-alt ring-1 ring-inset ${
+                    sobranteDePagos > 0 ? "ring-rose-400" : "ring-border"
+                  }`}
+                >
+                  {splitPayments.map((p) => (
+                    <div
+                      key={p.id}
+                      title={`${metodoPago(p.method).nombre}: ${formatMoneyFull(p.amount)}`}
+                      className={`h-full border-r-2 border-surface last:border-r-0 ${metodoPago(p.method).barra}`}
+                      style={{ width: `${(p.amount / baseBarraReparto) * 100}%` }}
                     />
+                  ))}
+                </div>
+
+                <dl className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl bg-surface-alt px-3 py-2">
+                    <dt className="text-xs font-bold uppercase tracking-wide text-text-muted">Total</dt>
+                    <dd className="text-lg font-black text-text-primary tabular-nums">
+                      {formatMoneyFull(totals.total)}
+                    </dd>
                   </div>
-                </div>
-
-                {/* Referencia o Comprobante */}
-                <div className="sm:col-span-4">
-                  <label
-                    htmlFor="newSplitRefInput"
-                    className="text-[11px] font-bold text-text-muted block mb-1"
+                  <div className="rounded-xl bg-surface-alt px-3 py-2">
+                    <dt className="text-xs font-bold uppercase tracking-wide text-text-muted">Pagado</dt>
+                    <dd className="text-lg font-black text-text-primary tabular-nums">
+                      {formatMoneyFull(splitSummary.totalPaid)}
+                    </dd>
+                  </div>
+                  <div
+                    data-testid="pos-split-diferencia"
+                    className={`rounded-xl border px-3 py-2 ${
+                      sobranteDePagos > 0
+                        ? "border-rose-500/30 bg-rose-500/10 text-rose-800"
+                        : faltaPorCubrir > 0 || splitPayments.length === 0
+                          ? "border-amber-500/30 bg-amber-500/10 text-amber-900"
+                          : "border-emerald-500/30 bg-emerald-500/10 text-emerald-800"
+                    }`}
                   >
-                    Referencia / Comprobante
-                  </label>
-                  <input
-                    id="newSplitRefInput"
-                    type="text"
-                    value={newSplitReference}
-                    onChange={(e) => setNewSplitReference(e.target.value)}
-                    placeholder="Ej. Ref 0092055984"
-                    className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium focus:border-primary focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Botón de añadir y atajo para saldo restante */}
-              <div className="flex items-center justify-between pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setNewSplitAmount(Math.max(0, splitSummary.remainingDifference))
-                  }
-                  disabled={splitSummary.remainingDifference <= 0}
-                  className="text-[11px] font-bold text-primary hover:underline disabled:opacity-50 disabled:no-underline"
-                >
-                  Cubrir saldo restante ({formatMoneyFull(Math.max(0, splitSummary.remainingDifference))})
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleAddSplitPayment}
-                  className="rounded-xl bg-primary px-4 py-2 text-xs font-black text-primary-fg hover:bg-primary-dark transition-colors shadow-xs active:scale-95 flex items-center gap-1.5"
-                >
-                  <span>+</span>
-                  <span>Agregar Pago</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Tabla de pagos agregados (sgHermes) */}
-            <div className="rounded-2xl border border-border bg-surface overflow-hidden shadow-xs">
-              <div className="bg-surface-alt px-3.5 py-2 border-b border-border flex items-center justify-between text-xs">
-                <span className="font-bold uppercase tracking-wider text-text-secondary">
-                  Detalles de pago ({splitPayments.length}{" "}
-                  {splitPayments.length === 1 ? "forma" : "formas"})
-                </span>
-                <span className="text-[11px] text-text-muted font-mono">
-                  Paridad tabla `detapago`
-                </span>
+                    <dt className="text-xs font-bold uppercase tracking-wide">
+                      {sobranteDePagos > 0 ? "Sobra" : faltaPorCubrir > 0 ? "Falta" : "Diferencia"}
+                    </dt>
+                    <dd className="text-lg font-black tabular-nums">
+                      {formatMoneyFull(sobranteDePagos > 0 ? sobranteDePagos : faltaPorCubrir)}
+                    </dd>
+                  </div>
+                </dl>
               </div>
 
               {splitPayments.length === 0 ? (
-                <div className="p-6 text-center text-xs text-text-muted">
-                  No has agregado formas de pago todavía. Selecciona una forma arriba y pulsa
-                  &quot;Agregar Pago&quot;.
-                </div>
+                <p className="border-t border-border px-4 py-5 text-center text-sm text-text-muted">
+                  Aún no hay pagos. Elige el método y el valor abajo y pulsa «Agregar pago».
+                </p>
               ) : (
-                <div className="divide-y divide-border overflow-x-auto">
-                  <table className="w-full text-left text-xs">
+                <div className="overflow-x-auto border-t border-border">
+                  <table className="w-full text-left text-sm">
+                    <caption className="sr-only">Pagos agregados</caption>
                     <thead>
-                      <tr className="bg-surface-alt/50 text-[11px] font-bold text-text-muted uppercase">
-                        <th className="py-2 px-3">Item</th>
-                        <th className="py-2 px-3">Forma de Pago</th>
-                        <th className="py-2 px-3 text-right">Valor</th>
-                        <th className="py-2 px-3">Referencia / Comprobante</th>
-                        <th className="py-2 px-3 text-center">Acción</th>
+                      <tr className="bg-surface-alt/60 text-xs font-bold uppercase text-text-muted">
+                        <th scope="col" className="w-10 py-2 pl-4 pr-2">#</th>
+                        <th scope="col" className="px-2 py-2">Forma de pago</th>
+                        <th scope="col" className="px-2 py-2">Referencia / Comprobante</th>
+                        <th scope="col" className="px-2 py-2 text-right">Valor</th>
+                        <th scope="col" className="w-12 py-2 pl-2 pr-4">
+                          <span className="sr-only">Quitar</span>
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {splitPayments.map((p, idx) => (
-                        <tr key={p.id} className="hover:bg-surface-alt/50 transition-colors">
-                          <td className="py-2 px-3 font-mono text-[11px] text-text-muted">
-                            {idx}
-                          </td>
-                          <td className="py-2 px-3 font-bold text-text-primary">
-                            {p.method === "EFECTIVO" && "💵 EFECTIVO"}
-                            {p.method === "TRANSFERENCIA" && "📱 CONSIGNACION BANCO"}
-                            {p.method === "DATAFONO" && "💳 TARJETA / DATAFONO"}
-                            {p.method === "CREDITO" && "📝 CUENTAS X COBRAR"}
-                          </td>
-                          <td className="py-2 px-3 text-right font-black text-text-primary tabular-nums">
-                            {formatMoneyFull(p.amount)}
-                          </td>
-                          <td className="py-2 px-3 font-mono text-[11px] text-text-secondary">
-                            {p.reference ? (
-                              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-2 py-0.5 font-bold text-emerald-800 border border-emerald-500/20">
-                                ✓ {p.reference}
+                      {splitPayments.map((p, idx) => {
+                        const metodo = metodoPago(p.method);
+                        return (
+                          <tr key={p.id} className="transition-colors hover:bg-surface-alt/50">
+                            <td className="py-2.5 pl-4 pr-2 font-mono text-xs text-text-muted">
+                              {idx + 1}
+                            </td>
+                            <td className="px-2 py-2.5">
+                              <span className="flex items-center gap-2">
+                                <span
+                                  aria-hidden="true"
+                                  className={`h-3 w-3 shrink-0 rounded-full ${metodo.punto}`}
+                                />
+                                <span className="font-bold text-text-primary">
+                                  {metodo.icono} {metodo.nombre}
+                                </span>
+                                <span className="rounded bg-surface-alt px-1.5 py-0.5 font-mono text-[10px] font-bold text-text-muted">
+                                  {metodo.codigo}
+                                </span>
                               </span>
-                            ) : p.method === "TRANSFERENCIA" ? (
+                            </td>
+                            <td className="px-2 py-2.5 font-mono text-xs text-text-secondary">
+                              {p.reference ? (
+                                <span className="inline-flex items-center gap-1 rounded border border-emerald-500/20 bg-emerald-500/10 px-2 py-0.5 font-bold text-emerald-800">
+                                  ✓ {p.reference}
+                                </span>
+                              ) : p.method === "TRANSFERENCIA" ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleVerificarTransferencia(p.amount)}
+                                  disabled={isVerifyingBank || bankCooldownActive}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 py-1 font-sans text-xs font-bold text-primary transition-colors hover:bg-primary hover:text-primary-fg disabled:opacity-50"
+                                  title="Verificar esta transferencia en Bancolombia"
+                                >
+                                  <span>📱</span>
+                                  <span>{isVerifyingBank ? "Consultando…" : `Verificar (${formatMoneyFull(p.amount)})`}</span>
+                                </button>
+                              ) : (
+                                "—"
+                              )}
+                            </td>
+                            <td className="px-2 py-2.5 text-right">
+                              <span className="block text-base font-black text-text-primary tabular-nums">
+                                {formatMoneyFull(p.amount)}
+                              </span>
+                              <span className="block text-xs text-text-muted tabular-nums">
+                                {porcentajeDelTotal(p.amount)}% del total
+                              </span>
+                            </td>
+                            <td className="py-2.5 pl-2 pr-4 text-center">
                               <button
                                 type="button"
-                                onClick={() => void handleVerificarTransferencia(p.amount)}
-                                disabled={isVerifyingBank || bankCooldownActive}
-                                className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2 py-1 text-[11px] font-bold text-primary hover:bg-primary hover:text-primary-fg transition-colors disabled:opacity-50"
-                                title="Verificar esta transferencia en Bancolombia"
+                                onClick={() => handleRemoveSplitPayment(p.id)}
+                                className="rounded-lg p-1.5 text-text-muted transition-colors hover:bg-rose-50 hover:text-rose-600"
+                                title="Eliminar forma de pago"
+                                aria-label={`Quitar pago ${idx + 1}: ${metodo.nombre} ${formatMoneyFull(p.amount)}`}
                               >
-                                <span>📱</span>
-                                <span>{isVerifyingBank ? "Consultando…" : `Verificar (${formatMoneyFull(p.amount)})`}</span>
+                                ✕
                               </button>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                          <td className="py-2 px-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveSplitPayment(p.id)}
-                              className="rounded-lg p-1 text-text-muted hover:bg-rose-50 hover:text-rose-600 transition-colors"
-                              title="Eliminar forma de pago"
-                              aria-label="Eliminar"
-                            >
-                              ✕
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
               )}
+            </div>
 
-              {/* Barra de Totales y Diferencia (idéntica a la ventana de sgHermes) */}
-              <div className="bg-surface-dark text-text-inverse px-4 py-3 border-t border-border grid grid-cols-3 gap-2 text-center items-center">
-                <div>
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-text-muted block">
-                    Total
+            {/* Columna de acciones: siguiente pago y verificación bancaria */}
+            <div className="@container min-w-0 space-y-4">
+            {/* Siguiente pago: sólo mientras falte plata por cubrir */}
+            {faltaPorCubrir > 0 || splitPayments.length === 0 ? (
+              <div className="space-y-4 rounded-2xl border-2 border-primary/30 bg-primary/5 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-sm font-black uppercase tracking-wide text-primary">
+                    <span aria-hidden="true">＋</span>
+                    <span>{splitPayments.length === 0 ? "Primer pago" : "Agregar otro pago"}</span>
                   </span>
-                  <span className="text-sm font-black text-text-inverse tabular-nums">
-                    {formatMoneyFull(totals.total)}
+                  <span className="text-sm font-semibold text-text-secondary">
+                    Falta por cubrir:{" "}
+                    <strong className="font-black text-amber-800 tabular-nums">
+                      {formatMoneyFull(faltaPorCubrir)}
+                    </strong>
                   </span>
                 </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-text-muted block">
-                    Debe sumar
-                  </span>
-                  <span className="text-sm font-black text-primary tabular-nums">
-                    {formatMoneyFull(splitSummary.totalPaid)}
-                  </span>
+
+                <div role="group" aria-label="Forma de pago del nuevo pago">
+                  <span className="mb-1.5 block text-xs font-bold text-text-muted">Forma de pago</span>
+                  <div className="grid grid-cols-2 gap-2 @3xl:grid-cols-4">
+                    {METODOS_PAGO.map((m) => {
+                      const elegido = newSplitMethod === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          aria-pressed={elegido}
+                          onClick={() => {
+                            setNewSplitMethod(m.id);
+                            enfocarValorDelPago();
+                          }}
+                          className={`flex items-center gap-2 rounded-xl border-2 px-3 py-2.5 text-left transition-all ${
+                            elegido
+                              ? "border-primary bg-surface text-primary shadow-xs ring-2 ring-primary/20"
+                              : "border-border bg-surface text-text-secondary hover:border-primary/50 hover:text-text-primary"
+                          }`}
+                        >
+                          <span aria-hidden="true" className="text-xl">{m.icono}</span>
+                          <span className="min-w-0">
+                            <span className="block text-sm font-bold leading-tight">{m.nombre}</span>
+                            <span className="block font-mono text-[10px] text-text-muted">{m.codigo}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div>
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-text-muted block">
-                    Diferencia
+
+                <div className="grid gap-3 @lg:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="newSplitAmountInput"
+                      className="mb-1.5 block text-xs font-bold text-text-muted"
+                    >
+                      Valor a aplicar (COP)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-lg font-bold text-text-muted">
+                        $
+                      </span>
+                      <input
+                        id="newSplitAmountInput"
+                        ref={splitAmountInputRef}
+                        type="number"
+                        step="50"
+                        onWheel={(event) => event.currentTarget.blur()}
+                        value={newSplitAmount || ""}
+                        onChange={(e) =>
+                          setNewSplitAmount(Math.max(0, parseInt(e.target.value, 10) || 0))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddSplitPayment();
+                          }
+                        }}
+                        placeholder="0"
+                        className="h-12 w-full rounded-xl border border-border bg-surface px-3 pl-8 text-xl font-black text-text-primary tabular-nums focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      />
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewSplitAmount(faltaPorCubrir);
+                          enfocarValorDelPago();
+                        }}
+                        disabled={faltaPorCubrir <= 0}
+                        className="text-xs font-bold text-primary hover:underline disabled:opacity-50 disabled:no-underline"
+                      >
+                        Cubrir saldo restante ({formatMoneyFull(faltaPorCubrir)})
+                      </button>
+                      {newSplitAmount > faltaPorCubrir && faltaPorCubrir > 0 && (
+                        <span className="text-xs font-semibold text-amber-800">
+                          Supera lo que falta por {formatMoneyFull(newSplitAmount - faltaPorCubrir)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="newSplitRefInput"
+                      className="mb-1.5 block text-xs font-bold text-text-muted"
+                    >
+                      Referencia / Comprobante
+                    </label>
+                    <input
+                      id="newSplitRefInput"
+                      type="text"
+                      value={newSplitReference}
+                      onChange={(e) => setNewSplitReference(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddSplitPayment();
+                        }
+                      }}
+                      placeholder={metodoNuevoPago.ayudaReferencia}
+                      className="h-12 w-full rounded-xl border border-border bg-surface px-3 text-sm font-medium focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="hidden text-xs text-text-muted sm:inline">
+                    Enter también agrega el pago.
                   </span>
-                  <span
-                    className={`inline-block px-2.5 py-0.5 rounded-lg text-sm font-black tabular-nums ${
-                      splitSummary.isBalanced && splitPayments.length > 0
-                        ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
-                        : "bg-rose-500/20 text-rose-400 border border-rose-500/30"
-                    }`}
+                  <button
+                    type="button"
+                    onClick={handleAddSplitPayment}
+                    className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-6 text-sm font-black text-primary-fg shadow-xs transition-colors hover:bg-primary-dark active:scale-95 sm:w-auto"
                   >
-                    {formatMoneyFull(splitSummary.remainingDifference)}
-                  </span>
+                    <span aria-hidden="true">+</span>
+                    <span>
+                      Agregar pago
+                      {newSplitAmount > 0 && (
+                        <span className="hidden sm:inline"> · {metodoNuevoPago.etiqueta}</span>
+                      )}
+                      {newSplitAmount > 0 ? ` ${formatMoneyFull(newSplitAmount)}` : ""}
+                    </span>
+                  </button>
                 </div>
               </div>
-            </div>
+            ) : sobranteDePagos > 0 ? (
+              <div
+                role="status"
+                className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm font-semibold text-rose-800"
+              >
+                Los pagos superan el total por {formatMoneyFull(sobranteDePagos)}. Quita o
+                ajusta un pago para que sumen exactamente {formatMoneyFull(totals.total)}.
+              </div>
+            ) : (
+              <div
+                role="status"
+                className="flex items-center gap-3 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm font-semibold text-emerald-900"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-sm font-black text-white"
+                >
+                  ✓
+                </span>
+                <span>El total quedó cubierto. Ya puedes cobrar.</span>
+              </div>
+            )}
 
             {/* Verificación bancaria para la porción de transferencia en pagos divididos */}
             {(splitPayments.some((p) => p.method === "TRANSFERENCIA") ||
@@ -1670,54 +1996,52 @@ export function PaymentModal({
                 )}
               </div>
             )}
+            </div>
           </div>
         ) : (
           /* ======================================================== */
           /* MODO UNA SOLA FORMA DE PAGO (FLUJO DIRECTO)              */
           /* ======================================================== */
-          <>
+          <div className="grid gap-4 @5xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] @5xl:items-start">
             {/* Métodos de Pago */}
-            <div className="pos-payment-methods">
-              <label className="block text-xs font-bold uppercase tracking-wider text-text-muted mb-2">
+            <div className="pos-payment-methods" role="group" aria-label="Método de pago">
+              <span className="mb-2 block text-xs font-bold uppercase tracking-wider text-text-muted">
                 Método de Pago
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {(
-                  [
-                    { id: "EFECTIVO", label: "Efectivo", icon: "💵" },
-                    { id: "DATAFONO", label: "Datáfono / Tarjeta", icon: "💳" },
-                    { id: "TRANSFERENCIA", label: "Transferencia", icon: "📱" },
-                    { id: "CREDITO", label: "A Crédito", icon: "📝" },
-                  ] as const
-                ).map((m) => {
+              </span>
+              <div className="grid grid-cols-2 gap-2.5 @xl:grid-cols-4 @5xl:grid-cols-2">
+                {METODOS_PAGO.map((m) => {
                   const isSelected = selectedMethod === m.id;
                   return (
                     <button
                       key={m.id}
                       type="button"
+                      aria-pressed={isSelected}
                       onClick={() => {
                         setSelectedMethod(m.id);
                         if (m.id !== "EFECTIVO") {
                           setCashReceived(totals.total);
                         }
                       }}
-                      className={`pos-payment-method-option flex flex-col items-center justify-center rounded-2xl border p-3 text-center transition-all ${
+                      className={`pos-payment-method-option flex min-h-[5.5rem] flex-col items-center justify-center rounded-2xl border-2 p-3 text-center transition-all ${
                         isSelected
                           ? "border-primary bg-primary/10 text-primary font-bold shadow-xs ring-2 ring-primary/20"
-                          : "border-border bg-surface hover:bg-surface-alt text-text-secondary"
+                          : "border-border bg-surface hover:border-primary/50 hover:bg-surface-alt text-text-secondary"
                       }`}
                     >
-                      <span className="text-xl mb-1">{m.icon}</span>
-                      <span className="text-xs font-semibold leading-tight">{m.label}</span>
+                      <span aria-hidden="true" className="mb-1 text-2xl">{m.icono}</span>
+                      <span className="text-sm font-bold leading-tight">{m.etiqueta}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
+            {/* Detalle del método elegido */}
+            <div className="@container min-w-0 space-y-4">
             {/* Panel específico de Efectivo con atajos COP */}
             {selectedMethod === "EFECTIVO" && (
-              <div className="pos-payment-cash-card flex flex-col gap-3 rounded-2xl border border-border bg-surface p-4">
+              <div className="pos-payment-cash-card grid gap-4 rounded-2xl border border-border bg-surface p-4 @xl:grid-cols-2">
+                <div className="flex min-w-0 flex-col gap-3">
                 <div className="flex items-center justify-between">
                   <label
                     htmlFor="cashReceivedInput"
@@ -1735,7 +2059,7 @@ export function PaymentModal({
                 </div>
 
                 <div className="relative">
-                  <span className="absolute left-3.5 top-3 text-base font-bold text-text-muted">
+                  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-xl font-bold text-text-muted">
                     $
                   </span>
                   <input
@@ -1749,19 +2073,19 @@ export function PaymentModal({
                       setCashReceived(Math.max(0, parseInt(e.target.value, 10) || 0))
                     }
                     placeholder="0"
-                    className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 pl-8 text-xl font-black text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-xs"
+                    className="pos-payment-cash-input h-16 w-full rounded-xl border border-border bg-surface px-4 pl-9 text-3xl font-black text-text-primary tabular-nums focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 shadow-xs"
                   />
                 </div>
 
                 {/* Atajos de billetes colombianos */}
-                <div className="pos-payment-cash-shortcuts flex flex-wrap items-center gap-1.5 pt-1">
-                  <span className="text-[11px] font-bold text-text-muted mr-1">Billetes:</span>
+                <div className="pos-payment-cash-shortcuts flex flex-wrap items-center gap-2">
+                  <span className="mr-1 w-full text-xs font-bold text-text-muted">Sumar billetes:</span>
                   {[10000, 20000, 50000, 100000].map((val) => (
                     <button
                       key={val}
                       type="button"
                       onClick={() => handleAddCashShortcut(val)}
-                      className="rounded-lg border border-border bg-surface-alt px-2.5 py-1 text-xs font-black text-text-secondary hover:bg-surface-dark hover:text-text-inverse hover:border-surface-dark transition-colors active:scale-95"
+                      className="rounded-lg border border-border bg-surface-alt px-3 py-2 text-sm font-black text-text-secondary tabular-nums hover:bg-surface-dark hover:text-text-inverse hover:border-surface-dark transition-colors active:scale-95"
                     >
                       +{formatMoneyFull(val)}
                     </button>
@@ -1769,30 +2093,32 @@ export function PaymentModal({
                   <button
                     type="button"
                     onClick={() => setCashReceived(0)}
-                    className="rounded-lg border border-border bg-surface-alt px-2 py-1 text-xs font-medium text-text-muted hover:text-rose-600 transition-colors"
+                    className="rounded-lg border border-border bg-surface-alt px-3 py-2 text-sm font-medium text-text-muted hover:text-rose-600 transition-colors"
                   >
                     Cero
                   </button>
                 </div>
+                </div>
 
-                {/* Banner de Cambio / Vueltas */}
+                {/* Banner de Cambio / Vueltas: el dato que el cajero mira antes de cobrar */}
                 <div
-                  className={`pos-payment-change-panel flex flex-col gap-2 rounded-xl border p-3 ${
+                  aria-live="polite"
+                  className={`pos-payment-change-panel flex flex-col justify-center gap-2 rounded-xl border p-4 ${
                     cashReceived >= totals.total
                       ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-800"
                       : "bg-amber-500/10 border-amber-500/30 text-amber-800"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-col gap-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg">
+                      <span aria-hidden="true" className="text-lg">
                         {cashReceived >= totals.total ? "💵" : "⚠️"}
                       </span>
                       <span className="text-xs font-bold uppercase tracking-wider">
-                        {cashReceived >= totals.total ? "Cambio a devolver:" : "Faltante:"}
+                        {cashReceived >= totals.total ? "Cambio a devolver" : "Faltante"}
                       </span>
                     </div>
-                    <div className="text-xl font-black">
+                    <div className="pos-payment-change-amount text-4xl font-black tracking-tight tabular-nums">
                       {cashReceived >= totals.total
                         ? formatMoneyFull(change)
                         : formatMoneyFull(totals.total - cashReceived)}
@@ -1821,7 +2147,7 @@ export function PaymentModal({
                         setPaymentMode("VARIAS_FORMAS");
                         void handleVerificarTransferencia(faltante);
                       }}
-                      className="mt-1 w-full rounded-xl border border-primary bg-primary px-3 py-2 text-xs font-black text-primary-fg hover:bg-primary-dark transition-all flex items-center justify-center gap-2 shadow-xs"
+                      className="mt-1 w-full rounded-xl border border-primary bg-primary px-3 py-2.5 text-xs font-black text-primary-fg hover:bg-primary-dark transition-all flex items-center justify-center gap-2 shadow-xs"
                     >
                       <span>📱</span>
                       <span>
@@ -2151,10 +2477,10 @@ export function PaymentModal({
 
             {/* Campos adicionales para Datáfono */}
             {selectedMethod === "DATAFONO" && (
-              <div className="rounded-2xl border border-border bg-surface p-4 space-y-2">
+              <div className="space-y-2 rounded-2xl border border-border bg-surface p-4">
                 <label
                   htmlFor="refInputDatafono"
-                  className="text-xs font-bold uppercase tracking-wide text-text-secondary"
+                  className="block text-xs font-bold uppercase tracking-wide text-text-secondary"
                 >
                   Número de Aprobación Datáfono / Voucher
                 </label>
@@ -2164,45 +2490,72 @@ export function PaymentModal({
                   value={reference}
                   onChange={(e) => setReference(e.target.value)}
                   placeholder="Ej. Aprobación 8921 / Voucher Visa"
-                  className="w-full rounded-xl border border-border bg-surface px-3 py-2 text-sm font-medium focus:border-primary focus:outline-none"
+                  className="h-12 w-full rounded-xl border border-border bg-surface px-3 text-base font-medium focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                 />
               </div>
             )}
-          </>
+            </div>
+          </div>
         )}
+        </section>
       </div>
 
-      {/* Footer de Acciones */}
-      <div className="pos-payment-footer shrink-0 border-t border-border bg-surface-alt px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-        <button
-          type="button"
-          onClick={closePaymentModal}
-          className="w-full sm:w-auto rounded-xl border border-border bg-surface px-5 py-2.5 text-sm font-bold text-text-secondary hover:bg-surface-alt transition-colors"
-        >
-          Cancelar / Seguir vendiendo
-        </button>
+      {/* Pie: errores del cobro y botones siempre a la vista */}
+      <div className="pos-payment-footer shrink-0 border-t border-border bg-surface-alt px-5 py-4 sm:px-6">
+        {errorMessage && (
+          <div
+            role="alert"
+            className="mb-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700"
+          >
+            {errorMessage}
+          </div>
+        )}
+        <div className="pos-payment-footer-actions flex flex-col items-center justify-between gap-3 sm:flex-row">
+          <button
+            type="button"
+            onClick={closePaymentModal}
+            className="w-full sm:w-auto rounded-xl border border-border bg-surface px-5 py-3 text-sm font-bold text-text-secondary hover:bg-surface-alt transition-colors"
+          >
+            Cancelar / Seguir vendiendo
+          </button>
 
-        <button
-          type="button"
-          disabled={isSubmitting || (paymentMode === "UNA_FORMA" ? !isCashComplete : !isMultiPaymentValid)}
-          onClick={handleConfirmSale}
-          className={`w-full sm:w-auto flex items-center justify-center gap-2 rounded-xl px-7 py-3 text-sm font-black text-primary-fg shadow-lg transition-all ${
-            isSubmitting || (paymentMode === "UNA_FORMA" ? !isCashComplete : !isMultiPaymentValid)
-              ? "bg-primary/50 cursor-not-allowed opacity-75"
-              : "bg-primary hover:bg-primary-dark active:scale-95"
-          }`}
-        >
-          {isSubmitting ? (
-            <span>Procesando venta...</span>
-          ) : (
-            <>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="h-4 w-4">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-              <span>Cobrar {formatMoneyFull(totals.total)}</span>
-            </>
-          )}
-        </button>
+          <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-4">
+            <span
+              aria-live="polite"
+              data-testid="pos-payment-aviso"
+              className={`text-center text-sm font-bold sm:text-right ${
+                avisoCobro?.tono === "error"
+                  ? "text-rose-700"
+                  : avisoCobro?.tono === "listo"
+                    ? "text-emerald-700"
+                    : "text-amber-800"
+              }`}
+            >
+              {avisoCobro?.texto}
+            </span>
+            <button
+              type="button"
+              disabled={isSubmitting || !puedeCobrar}
+              onClick={handleConfirmSale}
+              className={`flex w-full items-center justify-center gap-2 rounded-xl px-8 py-3.5 text-base font-black text-primary-fg shadow-lg transition-all sm:w-auto ${
+                isSubmitting || !puedeCobrar
+                  ? "bg-primary/50 cursor-not-allowed opacity-75"
+                  : "bg-primary hover:bg-primary-dark active:scale-95"
+              }`}
+            >
+              {isSubmitting ? (
+                <span>Procesando venta...</span>
+              ) : (
+                <>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="h-5 w-5">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                  <span>Cobrar {formatMoneyFull(totals.total)}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
       </div>
     </dialog>
   );

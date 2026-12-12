@@ -43,6 +43,20 @@ describe("lib/pos/store - POS Zustand Store", () => {
     expect(cart[0]!.totdet).toBe(33320);
   });
 
+  it("guarda como número un precio que la API manda como texto (Decimal)", () => {
+    usePOSStore.getState().addItem({
+      sku: "PT23TECI610",
+      name: "INFUSION LA TERESITA",
+      price: "12900.0" as unknown as number,
+      vatPct: 0,
+    });
+
+    const linea = usePOSStore.getState().cart[0]!;
+    expect(linea.product.price).toBe(12900);
+    expect(linea.valuni).toBe(12900);
+    expect(linea.totdet).toBe(12900);
+  });
+
   it("increments quantity if same product is added multiple times", () => {
     const store = usePOSStore.getState();
     store.addItem(mockProduct1, 1);
@@ -241,10 +255,12 @@ describe("comprobante del POS · sólo POS habilitado", () => {
     expect(usePOSStore.getState().documentType).toBe("POS_TICKET");
   });
 
-  it("deja elegir los otros comprobantes no electrónicos", () => {
-    usePOSStore.getState().setDocumentType("REMISION");
-    expect(usePOSStore.getState().documentType).toBe("REMISION");
+  it("no deja seleccionar remisión ni cotización: sólo Ticket POS", () => {
     usePOSStore.getState().setDocumentType("POS_TICKET");
+    usePOSStore.getState().setDocumentType("REMISION");
+    expect(usePOSStore.getState().documentType).toBe("POS_TICKET");
+    usePOSStore.getState().setDocumentType("COTIZACION");
+    expect(usePOSStore.getState().documentType).toBe("POS_TICKET");
   });
 });
 

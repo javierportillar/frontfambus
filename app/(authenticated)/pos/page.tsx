@@ -15,6 +15,7 @@ import { CartProductSearch } from "@/components/pos/CartProductSearch";
 import { PaymentModal } from "@/components/pos/PaymentModal";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
 import { PendingSalesPanel } from "@/components/pos/PendingSalesPanel";
+import { documentoHabilitado } from "@/lib/pos/types";
 import type { PaymentEntry, SalePayload } from "@/lib/pos/types";
 
 export default function POSPage(): JSX.Element {
@@ -251,14 +252,19 @@ export default function POSPage(): JSX.Element {
                 onChange={(e) => setDocumentType(e.target.value as typeof documentType)}
                 className="h-9 rounded-xl border border-surface-dark-alt bg-surface-dark-alt px-2.5 text-xs font-bold text-text-inverse focus:border-primary focus:outline-none"
               >
-                {/* Deshabilitada a propósito: los negocios facturan sólo POS.
-                    Cuando Hermes habilite la DIAN, se quita el `disabled`. */}
-                <option value="FACTURA_VENTA" disabled>
+                {/* Sólo Ticket POS es seleccionable: ver DOCUMENTOS_HABILITADOS. */}
+                <option value="FACTURA_VENTA" disabled={!documentoHabilitado("FACTURA_VENTA")}>
                   Factura Electrónica (DIAN: no habilitada)
                 </option>
-                <option value="POS_TICKET">Ticket POS</option>
-                <option value="REMISION">Remisión</option>
-                <option value="COTIZACION">Cotización</option>
+                <option value="POS_TICKET" disabled={!documentoHabilitado("POS_TICKET")}>
+                  Ticket POS
+                </option>
+                <option value="REMISION" disabled={!documentoHabilitado("REMISION")}>
+                  Remisión (no habilitada)
+                </option>
+                <option value="COTIZACION" disabled={!documentoHabilitado("COTIZACION")}>
+                  Cotización (no habilitada)
+                </option>
               </select>
             </div>
           </div>

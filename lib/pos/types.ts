@@ -37,16 +37,13 @@ export type DocumentType =
 /**
  * Comprobantes que el negocio puede emitir hoy.
  *
- * Los dos negocios facturan **sólo POS**: no son responsables de IVA, así que no
- * hay facturación electrónica. La opción `FACTURA_VENTA` queda definida pero
- * **inhabilitada** en la UI para que nadie la elija por error; cuando Hermes
- * habilite la DIAN, se agrega acá y vuelve a estar disponible sin tocar el resto.
+ * Los dos negocios emiten **sólo Ticket POS**: no son responsables de IVA, así
+ * que no hay facturación electrónica, y remisiones y cotizaciones no se usan.
+ * Los demás tipos quedan definidos pero **inhabilitados** en la UI para que
+ * nadie los elija por error; para volver a usar uno, se agrega acá y los
+ * selectores lo habilitan solos.
  */
-export const DOCUMENTOS_HABILITADOS: readonly DocumentType[] = [
-  "POS_TICKET",
-  "REMISION",
-  "COTIZACION",
-];
+export const DOCUMENTOS_HABILITADOS: readonly DocumentType[] = ["POS_TICKET"];
 
 /** El comprobante por defecto: siempre POS. */
 export const DOCUMENTO_POR_DEFECTO: DocumentType = "POS_TICKET";

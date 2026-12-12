@@ -5,6 +5,10 @@ import { usePOSStore } from "@/lib/pos/store";
 import { formatMoneyFull } from "@/lib/format/currency";
 import type { CartItem } from "@/lib/pos/types";
 
+/** Mismas columnas para el encabezado y cada fila en pantallas anchas. */
+const COLUMNAS_XL =
+  "xl:grid-cols-[minmax(0,1.6fr)_8.75rem_5.5rem_11rem_6rem_2rem]";
+
 interface CartItemListProps {
   onOpenSearch?: () => void;
 }
@@ -14,23 +18,31 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
   const updateUnitPrice = usePOSStore((s) => s.updateUnitPrice);
   const updateDiscount = usePOSStore((s) => s.updateDiscount);
   const removeItem = usePOSStore((s) => s.removeItem);
+  const unidad = item.product.unit?.trim() || "UND";
+  // El precio puede llegar como texto ("12900.0") en carritos ya guardados:
+  // se compara como número para no marcar cambios que no existen.
+  const precioCatalogo = Math.max(0, Number(item.product.price) || 0);
+  const precioModificado = Math.abs((Number(item.valuni) || 0) - precioCatalogo) >= 0.01;
 
   // Estados locales para los inputs para evitar que se borre el producto al teclear o vaciar el campo
   const [qtyText, setQtyText] = useState<string>(String(item.candet));
-  const [priceText, setPriceText] = useState<string>(String(item.valuni));
+  const [priceText, setPriceText] = useState<string>(String(Number(item.valuni) || 0));
 
   useEffect(() => {
     setQtyText(String(item.candet));
   }, [item.candet]);
 
   useEffect(() => {
-    setPriceText(String(item.valuni));
+    setPriceText(String(Number(item.valuni) || 0));
   }, [item.valuni]);
 
   return (
-    <div className="group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 rounded-xl border border-border bg-surface p-2 shadow-xs transition-colors hover:border-border-strong xl:grid-cols-[minmax(0,1.5fr)_minmax(6rem,0.9fr)_5.5rem_7.25rem_5.5rem_2rem] xl:gap-3 xl:px-3">
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-2">
+    <div
+      className={`group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 rounded-xl border border-border bg-surface p-2 shadow-xs transition-colors hover:border-border-strong xl:gap-3 xl:px-3 ${COLUMNAS_XL}`}
+    >
+      {/* En pantallas anchas todo va en una sola línea: código, nombre, marca e IVA */}
+      <div className="min-w-0 xl:flex xl:items-center xl:gap-2">
+        <div className="flex min-w-0 items-center gap-2 xl:flex-1">
           <span className="shrink-0 rounded bg-surface-alt px-1.5 py-0.5 font-mono text-[10px] font-bold text-text-secondary">
             {item.product.sku}
           </span>
@@ -38,15 +50,20 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
             {item.product.name}
           </h4>
         </div>
-        <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
-          {item.product.brand && <span className="truncate">{item.product.brand}</span>}
-          <span>{item.product.unit ?? "UND"}</span>
-          {item.vatPct > 0 && (
-            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
-              IVA {item.vatPct}%
-            </span>
-          )}
-        </div>
+        {(item.product.brand || item.vatPct > 0) && (
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted xl:mt-0 xl:shrink-0 xl:flex-nowrap">
+            {item.product.brand && (
+              <span className="truncate xl:max-w-[7rem]" title={item.product.brand}>
+                {item.product.brand}
+              </span>
+            )}
+            {item.vatPct > 0 && (
+              <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                IVA {item.vatPct}%
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <button
@@ -61,7 +78,7 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
         </svg>
       </button>
 
-      <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 xl:col-start-2 xl:row-start-1">
+      <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 xl:col-start-2 xl:row-start-1 xl:flex-nowrap">
         <label htmlFor={`price-${item.id}`} className="text-[10px] font-medium text-text-muted xl:hidden">
           Unitario
         </label>
@@ -81,95 +98,117 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
             }}
             onBlur={() => {
               const price = parseFloat(priceText);
-              if (Number.isNaN(price) || price < 0) setPriceText(String(item.valuni));
+              if (Number.isNaN(price) || price < 0) setPriceText(String(Number(item.valuni) || 0));
               else updateUnitPrice(item.id, price);
             }}
-            className="h-8 w-24 rounded-lg border border-border bg-surface-alt px-2 text-xs font-bold tabular-nums text-text-primary focus:border-primary focus:bg-surface focus:outline-none xl:w-20"
-            title="Ajustar precio unitario manual"
+            className={`h-8 w-24 rounded-lg border px-2 text-xs font-bold tabular-nums text-text-primary focus:border-primary focus:bg-surface focus:outline-none xl:w-20 ${
+              precioModificado
+                ? "border-amber-400 bg-amber-500/10"
+                : "border-border bg-surface-alt"
+            }`}
+            title={
+              precioModificado
+                ? `Precio cambiado a mano (catálogo: ${formatMoneyFull(precioCatalogo)})`
+                : "Ajustar precio unitario manual"
+            }
             aria-label={`Precio unitario de ${item.product.name}`}
           />
         </div>
-        {item.valuni !== item.product.price && (
+        {precioModificado && (
           <button
             type="button"
             onClick={() => {
-              setPriceText(String(item.product.price));
-              updateUnitPrice(item.id, item.product.price);
+              setPriceText(String(precioCatalogo));
+              updateUnitPrice(item.id, precioCatalogo);
             }}
-            className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 transition-colors hover:bg-amber-500/25"
-            title={`Restaurar precio original de catálogo (${formatMoneyFull(item.product.price)})`}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-800 transition-colors hover:bg-amber-500/30"
+            title={`Restaurar precio de catálogo (${formatMoneyFull(precioCatalogo)})`}
+            aria-label={`Restaurar precio de catálogo de ${item.product.name} (${formatMoneyFull(precioCatalogo)})`}
           >
-            Catálogo: {formatMoneyFull(item.product.price)} ↺
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M3 4v5h5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
         )}
       </div>
 
-      <label className="col-start-1 row-start-3 flex items-center gap-2 xl:col-start-3 xl:row-start-1">
-        <span className="text-[10px] font-medium text-text-muted xl:hidden">Descuento</span>
-        <select
-          id={`discount-${item.id}`}
-          value={item.discountPct}
-          onChange={(e) => updateDiscount(item.id, Number(e.target.value))}
-          className="h-8 min-w-0 rounded-lg border border-border bg-surface-alt px-1.5 text-xs font-bold text-text-secondary focus:border-primary focus:outline-none"
-          title="Aplicar descuento a esta línea"
-        >
-          <option value={0}>0%</option>
-          <option value={5}>5%</option>
-          <option value={10}>10%</option>
-          <option value={15}>15%</option>
-          <option value={20}>20%</option>
-        </select>
-      </label>
+      {/* Móvil: descuento y cantidad comparten una fila a todo el ancho. En xl el
+          envoltorio desaparece (contents) y cada uno toma su columna. */}
+      <div className="col-span-2 row-start-3 flex flex-wrap items-center justify-between gap-2 xl:contents">
+        <label className="flex items-center gap-2 xl:col-start-3 xl:row-start-1">
+          <span className="text-[10px] font-medium text-text-muted xl:hidden">Desc.</span>
+          <select
+            id={`discount-${item.id}`}
+            value={item.discountPct}
+            onChange={(e) => updateDiscount(item.id, Number(e.target.value))}
+            className="h-8 min-w-0 rounded-lg border border-border bg-surface-alt px-1.5 text-xs font-bold text-text-secondary focus:border-primary focus:outline-none"
+            title="Aplicar descuento a esta línea"
+          >
+            <option value={0}>0%</option>
+            <option value={5}>5%</option>
+            <option value={10}>10%</option>
+            <option value={15}>15%</option>
+            <option value={20}>20%</option>
+          </select>
+        </label>
 
-      <div className="col-start-2 row-start-3 flex items-center justify-end gap-2 xl:col-start-4 xl:row-start-1 xl:justify-start">
-        <span className="text-[10px] font-medium text-text-muted xl:hidden">Cant.</span>
-        <div className="flex items-center rounded-lg border border-border bg-surface-alt p-0.5">
-          <button
-            type="button"
-            onClick={() => {
-              const next = Math.max(1, item.candet - 1);
-              setQtyText(String(next));
-              updateQuantity(item.id, next);
-            }}
-            className="flex h-7 w-7 items-center justify-center rounded-md font-bold text-text-secondary transition-all hover:bg-surface hover:text-text-primary active:scale-95"
-            aria-label="Disminuir cantidad"
+        <div className="flex items-center gap-2 xl:col-start-4 xl:row-start-1">
+          <span className="text-[10px] font-medium text-text-muted xl:hidden">Cant.</span>
+          <div className="flex items-center rounded-lg border border-border bg-surface-alt p-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                const next = Math.max(1, item.candet - 1);
+                setQtyText(String(next));
+                updateQuantity(item.id, next);
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-md font-bold text-text-secondary transition-all hover:bg-surface hover:text-text-primary active:scale-95"
+              aria-label="Disminuir cantidad"
+            >
+              -
+            </button>
+            <input
+              type="number"
+              step="any"
+              min="0.001"
+              value={qtyText}
+              onChange={(e) => {
+                const text = e.target.value;
+                setQtyText(text);
+                const value = parseFloat(text);
+                if (!Number.isNaN(value) && value > 0) updateQuantity(item.id, value);
+              }}
+              onBlur={() => {
+                const value = parseFloat(qtyText);
+                if (Number.isNaN(value) || value <= 0) {
+                  const fallback = item.candet > 0 ? item.candet : 1;
+                  setQtyText(String(fallback));
+                  updateQuantity(item.id, fallback);
+                } else updateQuantity(item.id, value);
+              }}
+              className="h-7 w-10 bg-transparent text-center text-xs font-black tabular-nums text-text-primary [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              aria-label={`Cantidad en ${unidad}`}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                const next = item.candet + 1;
+                setQtyText(String(next));
+                updateQuantity(item.id, next);
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-md font-bold text-text-secondary transition-all hover:bg-surface hover:text-text-primary active:scale-95"
+              aria-label="Aumentar cantidad"
+            >
+              +
+            </button>
+          </div>
+          <span
+            className="max-w-16 truncate text-xs font-bold uppercase text-text-secondary xl:w-16"
+            title={`Unidad de medida: ${unidad}`}
           >
-            -
-          </button>
-          <input
-            type="number"
-            step="any"
-            min="0.001"
-            value={qtyText}
-            onChange={(e) => {
-              const text = e.target.value;
-              setQtyText(text);
-              const value = parseFloat(text);
-              if (!Number.isNaN(value) && value > 0) updateQuantity(item.id, value);
-            }}
-            onBlur={() => {
-              const value = parseFloat(qtyText);
-              if (Number.isNaN(value) || value <= 0) {
-                const fallback = item.candet > 0 ? item.candet : 1;
-                setQtyText(String(fallback));
-                updateQuantity(item.id, fallback);
-              } else updateQuantity(item.id, value);
-            }}
-            className="h-7 w-10 bg-transparent text-center text-xs font-black tabular-nums text-text-primary [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-            aria-label="Cantidad"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              const next = item.candet + 1;
-              setQtyText(String(next));
-              updateQuantity(item.id, next);
-            }}
-            className="flex h-7 w-7 items-center justify-center rounded-md font-bold text-text-secondary transition-all hover:bg-surface hover:text-text-primary active:scale-95"
-            aria-label="Aumentar cantidad"
-          >
-            +
-          </button>
+            {unidad}
+          </span>
         </div>
       </div>
 
@@ -236,11 +275,13 @@ export function CartItemList({ onOpenSearch }: CartItemListProps): JSX.Element {
         </button>
       </div>
 
-      <div className="sticky top-0 z-10 hidden grid-cols-[minmax(0,1.5fr)_minmax(6rem,0.9fr)_5.5rem_7.25rem_5.5rem_2rem] items-center gap-3 rounded-lg bg-surface-alt px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-text-muted xl:grid">
+      <div
+        className={`sticky top-0 z-10 hidden items-center gap-3 rounded-lg bg-surface-alt px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-text-muted xl:grid ${COLUMNAS_XL}`}
+      >
         <span>Producto</span>
         <span>Unitario</span>
         <span>Desc.</span>
-        <span>Cantidad</span>
+        <span>Cantidad / Unidad</span>
         <span className="text-right">Total</span>
         <span className="sr-only">Acciones</span>
       </div>
