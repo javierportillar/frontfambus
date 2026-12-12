@@ -197,7 +197,7 @@ export function CartItemList({ onOpenSearch }: CartItemListProps): JSX.Element {
         </div>
         <h3 className="text-lg font-bold text-text-primary">El carrito está vacío</h3>
         <p className="mt-1 text-sm text-text-muted max-w-sm">
-          Pasa un producto por el lector de código de barras o busca por nombre y referencia.
+          Escanea el código de barras o escribe en «Agregar producto» para buscar por nombre o referencia.
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           <button
@@ -209,7 +209,7 @@ export function CartItemList({ onOpenSearch }: CartItemListProps): JSX.Element {
               <circle cx="11" cy="11" r="8" />
               <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
             </svg>
-            Buscar Producto [F7]
+            Ver catálogo [F7]
           </button>
         </div>
       </div>

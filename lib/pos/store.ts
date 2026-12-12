@@ -39,6 +39,9 @@ export interface POSState {
 
   // Modal de búsqueda de productos
   isSearchModalOpen: boolean;
+  // Texto con el que se abre el modal (lo que el cajero ya escribió en el
+  // buscador del carrito), para que siga escribiendo sin perder caracteres.
+  searchModalInitialQuery: string;
 
   // Última venta realizada y modal de recibo
   lastSale: SalePayload | null;
@@ -74,7 +77,7 @@ export interface POSState {
   clearPayments: () => void;
 
   // Acciones de Búsqueda
-  openSearchModal: () => void;
+  openSearchModal: (_initialQuery?: string) => void;
   closeSearchModal: () => void;
 
   // Recibo y Notificaciones
@@ -103,6 +106,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
   cashReceived: 0,
 
   isSearchModalOpen: false,
+  searchModalInitialQuery: "",
   lastSale: null,
   isReceiptOpen: false,
   scannedNotification: null,
@@ -413,8 +417,10 @@ export const usePOSStore = create<POSState>((set, get) => ({
     set({ payments: [], cashReceived: 0 });
   },
 
-  openSearchModal: () => {
-    set({ isSearchModalOpen: true });
+  openSearchModal: (initialQuery?: string) => {
+    // Se usa directo como `onClick`: en ese caso llega el evento, no un texto.
+    const seed = typeof initialQuery === "string" ? initialQuery : "";
+    set({ isSearchModalOpen: true, searchModalInitialQuery: seed });
   },
 
   closeSearchModal: () => {
