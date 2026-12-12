@@ -164,10 +164,16 @@ export const usePOSStore = create<POSState>((set, get) => ({
         };
       });
     } else {
-      const vatPct = product.vatPct ?? 0;
-      const ipoPct = product.ipoPct ?? 0;
+      // La API serializa los Decimal como texto ("12900.0"). El carrito guarda
+      // el precio de catálogo como número para mostrarlo y compararlo bien.
+      const catalogProduct: POSProduct = {
+        ...product,
+        price: Math.max(0, Number(product.price) || 0),
+      };
+      const vatPct = catalogProduct.vatPct ?? 0;
+      const ipoPct = catalogProduct.ipoPct ?? 0;
       const lineVals = calculateLineValues(
-        product.price,
+        catalogProduct.price,
         safeQty,
         0,
         vatPct,
@@ -175,8 +181,8 @@ export const usePOSStore = create<POSState>((set, get) => ({
       );
 
       const newItem: CartItem = {
-        id: product.sku,
-        product,
+        id: catalogProduct.sku,
+        product: catalogProduct,
         ...lineVals,
       };
 

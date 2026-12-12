@@ -322,6 +322,101 @@ describe("PaymentModal · verificación bancaria", () => {
     );
   });
 
+  it("test_el_nombre_del_pagador_queda_solo_en_la_venta_verificada", async () => {
+    jobsPorId["job-1"] = {
+      job_id: "job-1",
+      estado: "resuelto",
+      expira_en: FUTURO,
+      error: null,
+      resultado: { candidato: CANDIDATO_UNICO },
+    };
+    iniciarJobDeVerificacion("job-1");
+
+    abrirModal();
+    render(<PaymentModal />);
+    elegirTransferencia();
+    verificar();
+
+    await waitFor(() => {
+      expect(usePOSStore.getState().customer.name).toBe("CRISTOPHER BENAMIDES P");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Cobrar/ }));
+    await waitFor(() => {
+      expect(vi.mocked(submitSale)).toHaveBeenCalledTimes(1);
+    });
+    // La factura verificada sí va a nombre del pagador...
+    expect(vi.mocked(submitSale).mock.calls[0]?.[0]?.customer).toMatchObject({
+      name: "CRISTOPHER BENAMIDES P",
+      nit: "222222222",
+    });
+    // ...pero la siguiente venta vuelve a Consumidor Final.
+    await waitFor(() => {
+      expect(usePOSStore.getState().isPaymentModalOpen).toBe(false);
+    });
+    expect(usePOSStore.getState().customer).toMatchObject({
+      name: "Consumidor Final",
+      nit: "222222222",
+    });
+  });
+
+  it("test_cancelar_el_cobro_quita_el_nombre_del_pagador", async () => {
+    jobsPorId["job-1"] = {
+      job_id: "job-1",
+      estado: "resuelto",
+      expira_en: FUTURO,
+      error: null,
+      resultado: { candidato: CANDIDATO_UNICO },
+    };
+    iniciarJobDeVerificacion("job-1");
+
+    abrirModal();
+    render(<PaymentModal />);
+    elegirTransferencia();
+    verificar();
+
+    await waitFor(() => {
+      expect(usePOSStore.getState().customer.name).toBe("CRISTOPHER BENAMIDES P");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Cancelar \/ Seguir vendiendo/ }));
+
+    await waitFor(() => {
+      expect(usePOSStore.getState().customer.name).toBe("Consumidor Final");
+    });
+    expect(vi.mocked(submitSale)).not.toHaveBeenCalled();
+  });
+
+  it("test_un_cliente_elegido_antes_de_verificar_se_conserva_al_cerrar", async () => {
+    jobsPorId["job-1"] = {
+      job_id: "job-1",
+      estado: "resuelto",
+      expira_en: FUTURO,
+      error: null,
+      resultado: { candidato: CANDIDATO_UNICO },
+    };
+    iniciarJobDeVerificacion("job-1");
+
+    abrirModal({ nit: "900123456", name: "TALLER EL PISTON SAS" });
+    render(<PaymentModal />);
+    elegirTransferencia();
+    verificar();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("bank-verification-confirmation")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Cancelar \/ Seguir vendiendo/ }));
+
+    await waitFor(() => {
+      expect(usePOSStore.getState().isPaymentModalOpen).toBe(false);
+    });
+    expect(usePOSStore.getState().customer).toMatchObject({
+      name: "TALLER EL PISTON SAS",
+      nit: "900123456",
+    });
+  });
+
   it("test_foto_opcional_se_adjunta_y_se_sube_al_cobrar", async () => {
     abrirModal();
     render(<PaymentModal />);
