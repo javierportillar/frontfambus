@@ -17,6 +17,8 @@ import { getAllTenantDisplays, getTenantDisplay } from "@/lib/tenant/config";
 import {
   adminUsersErrorMessage,
   canManageAdminUser,
+  hermesNitError,
+  hermesNitsPayload,
   managedUserTenantError,
 } from "@/lib/admin/users";
 import { Card } from "@/components/ui/Card";
@@ -37,6 +39,7 @@ type FormState = {
   tenants_allowed: string[];
   allowed_modules: string[];
   active: boolean;
+  hermes_nits: Record<string, string>;
 };
 
 const EMPTY_FORM: FormState = {
@@ -48,6 +51,7 @@ const EMPTY_FORM: FormState = {
   tenants_allowed: [],
   allowed_modules: [],
   active: true,
+  hermes_nits: {},
 };
 
 type PermissionModule = { key: string; label: string };
@@ -226,6 +230,7 @@ export default function UsuariosAdminPage(): JSX.Element {
       tenants_allowed: [...u.tenants_allowed],
       allowed_modules: [...u.allowed_modules],
       active: u.active,
+      hermes_nits: { ...(u.hermes_nits ?? {}) },
     });
     setMsg(null);
     setTenantError(null);
@@ -252,6 +257,14 @@ export default function UsuariosAdminPage(): JSX.Element {
       tenantGroupRef.current?.focus();
       return;
     }
+    const nitError = form.tenants_allowed
+      .map((tenant) => hermesNitError(form.hermes_nits[tenant] ?? ""))
+      .find((error) => error !== null);
+    if (nitError) {
+      setMsg({ type: "err", text: nitError });
+      return;
+    }
+    const hermesNits = hermesNitsPayload(form.hermes_nits, form.tenants_allowed);
 
     setSubmitting(true);
     try {
@@ -263,6 +276,7 @@ export default function UsuariosAdminPage(): JSX.Element {
           tenants_allowed: form.tenants_allowed,
           allowed_modules: form.allowed_modules,
           active: form.active,
+          hermes_nits: hermesNits,
           ...(form.password.trim() ? { password: form.password.trim() } : {}),
         });
         if (updated.username === currentUser) {
@@ -277,6 +291,7 @@ export default function UsuariosAdminPage(): JSX.Element {
           role: form.role,
           tenants_allowed: form.tenants_allowed,
           allowed_modules: form.allowed_modules,
+          ...(Object.keys(hermesNits).length ? { hermes_nits: hermesNits } : {}),
         });
       }
       await refresh();
@@ -448,6 +463,43 @@ export default function UsuariosAdminPage(): JSX.Element {
                 Las empresas disponibles vienen de tu sesión. Falta que la API publique un catálogo administrable completo.
               </p>
             </fieldset>
+
+            {form.tenants_allowed.length > 0 && (
+              <fieldset className="rounded-xl border border-border p-3">
+                <legend className="px-1 text-sm font-medium text-text-secondary">Vendedor en SgHermes</legend>
+                <p className="mb-3 text-xs text-text-muted">
+                  NIT del tercero de SgHermes con el que factura este usuario, sin dígito de verificación. Las ventas del
+                  POS quedan a su nombre en SgHermes y en Movimientos. En MotoShop es obligatorio para poder facturar; sin
+                  él, MasVital factura a nombre de la empresa.
+                </p>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {tenantOptions
+                    .filter((t) => form.tenants_allowed.includes(t.id))
+                    .map((t) => {
+                      const value = form.hermes_nits[t.id] ?? "";
+                      const error = hermesNitError(value);
+                      return (
+                        <Field key={t.id} label={`NIT en ${t.label}`}>
+                          <input
+                            value={value}
+                            inputMode="numeric"
+                            onChange={(e) =>
+                              setForm({ ...form, hermes_nits: { ...form.hermes_nits, [t.id]: e.target.value } })
+                            }
+                            aria-invalid={error ? true : undefined}
+                            className={`w-full rounded-lg border bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary ${
+                              error ? "border-red-500" : "border-border"
+                            }`}
+                            placeholder="ej. 1116274616"
+                            maxLength={15}
+                          />
+                          {error && <p className="mt-1 text-xs font-semibold text-red-700">{error}</p>}
+                        </Field>
+                      );
+                    })}
+                </div>
+              </fieldset>
+            )}
 
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium text-text-secondary">Módulos y operaciones permitidas</legend>
@@ -621,6 +673,12 @@ export default function UsuariosAdminPage(): JSX.Element {
                       </div>
                       <div className="text-xs text-text-muted">
                         Cajero: {u.display_name || "usa el usuario de login"}
+                      </div>
+                      <div className="text-xs text-text-muted">
+                        Vendedor SgHermes:{" "}
+                        {Object.entries(u.hermes_nits ?? {})
+                          .map(([tenant, nit]) => `${getTenantDisplay(tenant)?.name ?? tenant} ${nit}`)
+                          .join(" · ") || "sin vincular"}
                       </div>
                       <div className="text-xs text-text-muted">{u.email || "sin email"}</div>
                     </td>

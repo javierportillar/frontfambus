@@ -2517,6 +2517,8 @@ export interface AdminUser {
   tenants_allowed: string[];
   allowed_modules: string[];
   active: boolean;
+  /** NIT de SgHermes (terceros.nitter) con el que vende en cada empresa. */
+  hermes_nits?: Record<string, string>;
   source: "supabase" | "legacy";
   manageable: boolean;
   created_by?: string | null;
@@ -2547,6 +2549,7 @@ export interface UserCreatePayload {
   role: UserRole;
   tenants_allowed: string[];
   allowed_modules: string[];
+  hermes_nits?: Record<string, string>;
 }
 
 export interface UserUpdatePayload {
@@ -2557,6 +2560,7 @@ export interface UserUpdatePayload {
   tenants_allowed?: string[];
   allowed_modules?: string[];
   active?: boolean;
+  hermes_nits?: Record<string, string>;
 }
 
 export function useAdminUsers() {
