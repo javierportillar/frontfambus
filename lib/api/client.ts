@@ -12,7 +12,9 @@ async function doRefresh(): Promise<boolean> {
 /**
  * Añade el header X-Tenant si hay un tenant activo en el store.
  * Se importa lazy para evitar circular deps y porque el store solo
- * existe en el cliente.
+ * existe en el cliente. Un X-Tenant que mande quien llama gana: así una
+ * pantalla puede consultar otro negocio (p. ej. los terceros de cada empresa
+ * en la administración de usuarios) sin cambiar el negocio activo.
  */
 async function getTenantHeader(): Promise<Record<string, string>> {
   try {
@@ -33,8 +35,8 @@ export async function apiFetch(
     ...init,
     credentials: "include",
     headers: {
-      ...init?.headers,
       ...tenantHeaders,
+      ...init?.headers,
     },
   });
 

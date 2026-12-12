@@ -21,6 +21,7 @@ import {
   hermesNitsPayload,
   managedUserTenantError,
 } from "@/lib/admin/users";
+import { HermesSellerField } from "@/components/admin/HermesSellerField";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 
@@ -468,35 +469,29 @@ export default function UsuariosAdminPage(): JSX.Element {
               <fieldset className="rounded-xl border border-border p-3">
                 <legend className="px-1 text-sm font-medium text-text-secondary">Vendedor en SgHermes</legend>
                 <p className="mb-3 text-xs text-text-muted">
-                  NIT del tercero de SgHermes con el que factura este usuario, sin dígito de verificación. Las ventas del
-                  POS quedan a su nombre en SgHermes y en Movimientos. En MotoShop es obligatorio para poder facturar; sin
-                  él, MasVital factura a nombre de la empresa.
+                  Tercero de SgHermes con el que factura este usuario: búscalo por nombre o cédula, o escribe su NIT sin
+                  dígito de verificación. Las ventas del POS quedan a su nombre en SgHermes y en Movimientos. En MotoShop es
+                  obligatorio para poder facturar; sin él, MasVital factura a nombre de la empresa.
                 </p>
                 <div className="grid gap-3 md:grid-cols-2">
                   {tenantOptions
                     .filter((t) => form.tenants_allowed.includes(t.id))
-                    .map((t) => {
-                      const value = form.hermes_nits[t.id] ?? "";
-                      const error = hermesNitError(value);
-                      return (
-                        <Field key={t.id} label={`NIT en ${t.label}`}>
-                          <input
-                            value={value}
-                            inputMode="numeric"
-                            onChange={(e) =>
-                              setForm({ ...form, hermes_nits: { ...form.hermes_nits, [t.id]: e.target.value } })
-                            }
-                            aria-invalid={error ? true : undefined}
-                            className={`w-full rounded-lg border bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary ${
-                              error ? "border-red-500" : "border-border"
-                            }`}
-                            placeholder="ej. 1116274616"
-                            maxLength={15}
-                          />
-                          {error && <p className="mt-1 text-xs font-semibold text-red-700">{error}</p>}
-                        </Field>
-                      );
-                    })}
+                    .map((t) => (
+                      <HermesSellerField
+                        key={t.id}
+                        tenantId={t.id}
+                        tenantLabel={t.label}
+                        value={form.hermes_nits[t.id] ?? ""}
+                        onChange={(nit) =>
+                          setForm((current) => ({
+                            ...current,
+                            hermes_nits: { ...current.hermes_nits, [t.id]: nit },
+                          }))
+                        }
+                        displayName={form.display_name}
+                        username={form.username}
+                      />
+                    ))}
                 </div>
               </fieldset>
             )}
