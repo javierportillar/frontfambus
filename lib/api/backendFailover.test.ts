@@ -563,3 +563,66 @@ describe("failover · 5xx con cuerpo de aplicación", () => {
   });
 });
 
+
+describe("failover · nodo de otro negocio (tenant_no_servido)", () => {
+  const noServido = () =>
+    new Response(
+      JSON.stringify({
+        detail: {
+          code: "tenant_no_servido",
+          error_codigo: "tenant_no_servido",
+          message: "Esta PC tiene la base de 'motoshop'",
+          retryable: true,
+        },
+      }),
+      { status: 503, headers: { "content-type": "application/json" } },
+    );
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("no se queda con la PC del otro negocio si hay otro nodo que atiende", async () => {
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const destino = String(url);
+      if (destino.startsWith(PRIMARY_API_BASE)) {
+        return new Response("<html>parked</html>", { status: 503, headers: { "content-type": "text/html" } });
+      }
+      if (destino.startsWith(MASVITAL_LOCAL_BASE)) throw new TypeError("fetch failed");
+      if (destino.startsWith(MOTOSHOP_LOCAL_BASE)) return noServido();
+      return new Response(JSON.stringify({ ventas: [1] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const resultado = await fetchWithFailoverDetailed("/api/pos/sales?fecha=2026-12-12", {
+      method: "GET",
+      headers: { "X-Tenant": "masvital" },
+    });
+
+    expect(resultado.response.status).toBe(200);
+    expect(resultado.base).toBe(FALLBACK_API_BASE);
+  });
+
+  it("si nadie más atiende, devuelve el 503 honesto en vez de datos ajenos o el HTML del primario", async () => {
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const destino = String(url);
+      if (destino.startsWith(MOTOSHOP_LOCAL_BASE)) return noServido();
+      if (destino.startsWith(PRIMARY_API_BASE)) {
+        return new Response("<html>parked</html>", { status: 503, headers: { "content-type": "text/html" } });
+      }
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+
+    const resultado = await fetchWithFailoverDetailed("/api/pos/sales?fecha=2026-12-12", {
+      method: "GET",
+      headers: { "X-Tenant": "masvital" },
+    });
+
+    expect(resultado.response.status).toBe(503);
+    expect(resultado.base).toBe(MOTOSHOP_LOCAL_BASE);
+    const cuerpo = await resultado.response.json();
+    expect(cuerpo.detail.code).toBe("tenant_no_servido");
+  });
+});
