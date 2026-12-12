@@ -60,7 +60,6 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
   const [products, setProducts] = useState<POSProduct[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
-  const [ultimoAgregado, setUltimoAgregado] = useState<POSProduct | null>(null);
 
   // Al abrir, arrancar con lo que el cajero ya escribió en el buscador del
   // carrito. Se ajusta durante el render para que el campo nazca con ese texto.
@@ -70,7 +69,6 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
     if (isSearchModalOpen) {
       setQuery(initialQuery);
       setSelectedIndex(0);
-      setUltimoAgregado(null);
     }
   }
 
@@ -127,10 +125,16 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
 
     if (dialog?.open) dialog.close();
     // El <dialog> se desmonta al cerrar y el navegador no devuelve el foco:
-    // regresarlo a quien abrió (normalmente el buscador del carrito).
+    // regresarlo a quien abrió. Si ya no existe (p. ej. el botón del carrito
+    // vacío) o era el <body> (F7 sin foco), ir al buscador del carrito para
+    // seguir escaneando o escribiendo.
     const opener = openerRef.current;
     openerRef.current = null;
-    if (opener?.isConnected) opener.focus();
+    const destino =
+      opener?.isConnected && opener !== document.body
+        ? opener
+        : document.getElementById("cart-product-search");
+    destino?.focus();
   }, [isSearchModalOpen]);
 
   // Fallback para light-dismiss en navegadores que no soportan closedby="any"
@@ -163,20 +167,14 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
     selectedEl?.scrollIntoView({ block: "nearest" });
   }, [selectedIndex]);
 
-  // Ocultar el aviso de "agregado" pasados unos segundos
-  useEffect(() => {
-    if (!ultimoAgregado) return;
-    const timer = setTimeout(() => setUltimoAgregado(null), 3500);
-    return () => clearTimeout(timer);
-  }, [ultimoAgregado]);
-
+  // Al elegir un producto se cierra la búsqueda para ver el carrito de una
+  // vez; el foco vuelve al buscador del carrito para el siguiente producto.
   function handleSelectProduct(product: POSProduct): void {
     addItem(product, 1);
     playSuccessBeep();
-    setUltimoAgregado(product);
     setQuery("");
     setSelectedIndex(0);
-    setTimeout(() => inputRef.current?.focus(), 0);
+    closeSearchModal();
   }
 
   async function handleEnterSubmit(): Promise<void> {
@@ -337,30 +335,17 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
           </div>
 
           <div className="flex shrink-0 items-center justify-between gap-3 text-xs sm:justify-end" aria-live="polite">
-            {ultimoAgregado ? (
-              <span className="flex max-w-[22rem] items-center gap-1.5 truncate rounded-lg bg-emerald-500/10 px-2.5 py-1.5 font-semibold text-emerald-800">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} className="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-                  <path d="M20 6L9 17l-5-5" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span className="truncate">
-                  Agregado: {ultimoAgregado.name}
-                  {(cantidadesEnCarrito.get(ultimoAgregado.sku) ?? 0) > 1 &&
-                    ` (×${formatoCantidad.format(cantidadesEnCarrito.get(ultimoAgregado.sku) ?? 0)})`}
-                </span>
-              </span>
-            ) : (
-              <span className="whitespace-nowrap text-text-muted">
-                {isLoading ? (
-                  "Buscando…"
-                ) : (
-                  <>
-                    <strong className="font-bold text-text-secondary">{products.length}</strong>{" "}
-                    {products.length === 1 ? "registro" : "registros"}
-                    {hayMasResultados && " · afina la búsqueda para ver más"}
-                  </>
-                )}
-              </span>
-            )}
+            <span className="whitespace-nowrap text-text-muted">
+              {isLoading ? (
+                "Buscando…"
+              ) : (
+                <>
+                  <strong className="font-bold text-text-secondary">{products.length}</strong>{" "}
+                  {products.length === 1 ? "registro" : "registros"}
+                  {hayMasResultados && " · afina la búsqueda para ver más"}
+                </>
+              )}
+            </span>
           </div>
         </div>
       </div>

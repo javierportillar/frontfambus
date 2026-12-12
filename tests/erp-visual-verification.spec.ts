@@ -177,9 +177,9 @@ test.describe("Web ERP Visual & Functional Verification", () => {
     await expect(modal.getByText(/Aceite 4T 10W40/i).first()).toBeVisible();
     await page.screenshot({ path: "test-results/pos-search-modal.png" });
 
-    // Click on a product row to add it to the cart, then close the search
+    // Picking a row adds it and closes the search, back on the cart search field
     await modal.getByText(/Aceite 4T 10W40/i).first().click();
-    await page.keyboard.press("Escape");
+    await expect(buscador).toBeFocused();
 
     // Cart line item and totals appear
     await expect(modal).toBeHidden();
