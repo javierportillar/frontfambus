@@ -536,3 +536,44 @@ describe("Proxy route · reintento antes de despertar a Render", () => {
   });
 });
 
+
+describe("Proxy route · corte del nodo del negocio", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("una lectura de MasVital con su PC caída nunca devuelve los datos de la PC de MotoShop", async () => {
+    // Reproduce el 2026-12-12: masvital-local parpadea, Render está parkeado y
+    // la PC de MotoShop responde con la guarda de nodo (antes: 200 con SU base).
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const destino = String(url);
+      if (destino.startsWith(MASVITAL_LOCAL_BASE)) {
+        return new Response("<html>530</html>", { status: 530, headers: { "content-type": "text/html" } });
+      }
+      if (destino.startsWith(MOTOSHOP_LOCAL_BASE)) {
+        return new Response(
+          JSON.stringify({
+            detail: { code: "tenant_no_servido", message: "Esta PC tiene la base de 'motoshop'", retryable: true },
+          }),
+          { status: 503, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (destino.startsWith(API_BASE)) {
+        return new Response("<html>parked</html>", { status: 503, headers: { "content-type": "text/html" } });
+      }
+      throw new TypeError("fetch failed");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const req = new NextRequest("http://localhost/api/pos/sales?fecha=2026-12-12", {
+      headers: { "x-tenant": "masvital" },
+    });
+
+    const res = await GET(req, { params: { path: ["pos", "sales"] } });
+
+    expect(res.status).toBe(503);
+    const cuerpo = await res.json();
+    expect(cuerpo.detail.code).toBe("tenant_no_servido");
+    expect(res.headers.get("x-backend-source")).toBe("motoshop-local");
+  });
+});

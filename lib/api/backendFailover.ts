@@ -436,12 +436,46 @@ async function pareceErrorDeAplicacion(resp: Response): Promise<boolean> {
   }
 }
 
+/** Código con el que un nodo dice "tengo la base de OTRO negocio". */
+export const TENANT_NO_SERVIDO = "tenant_no_servido";
+
+/**
+ * ¿El 5xx dice que este nodo tiene la base de otro negocio?
+ *
+ * Cada PC lee el ERP de SU base MySQL. Cuando el nodo de un negocio parpadea,
+ * la cascada prueba la PC del otro, que antes respondía con SUS facturas,
+ * productos y precios bajo el nombre equivocado (las ventas de MasVital salían
+ * vacías desde la base de MotoShop, 2026-12-12). Ahora esa PC responde 503
+ * `tenant_no_servido`: no es la respuesta, hay que seguir buscando.
+ */
+async function esTenantNoServido(resp: Response): Promise<boolean> {
+  const tipo = resp.headers.get("content-type") ?? "";
+  if (!tipo.includes("application/json")) return false;
+  try {
+    const data: unknown = await resp.clone().json();
+    const detalle =
+      data && typeof data === "object"
+        ? (data as Record<string, unknown>).detail
+        : undefined;
+    if (!detalle || typeof detalle !== "object") return false;
+    const campos = detalle as Record<string, unknown>;
+    return (
+      campos.code === TENANT_NO_SERVIDO || campos.error_codigo === TENANT_NO_SERVIDO
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function executeFallbackCascade(
   fallbackUrls: string[],
   path: string,
   init: RequestInit,
   perNodeTimeoutMs = 5000,
 ): Promise<DetailedFailoverResult | null> {
+  // Respuesta honesta de último recurso: "esta PC es de otro negocio". Sólo se
+  // devuelve si ningún otro nodo atiende al negocio pedido.
+  let noServido: DetailedFailoverResult | null = null;
   for (const baseUrl of fallbackUrls) {
     if (init.signal?.aborted) {
       throw init.signal.reason ?? new DOMException("The operation was aborted", "AbortError");
@@ -473,6 +507,11 @@ async function executeFallbackCascade(
           isFallback: true,
         };
       }
+      // Nodo de otro negocio: no es la respuesta, se sigue con el siguiente.
+      if (await esTenantNoServido(resp)) {
+        noServido ??= { response: resp, base: baseUrl, isFallback: true };
+        continue;
+      }
       // 5xx: si trae un `detail` en JSON es un error de la aplicación y hay que
       // devolverlo tal cual (es la única explicación que va a ver el cajero).
       if (await pareceErrorDeAplicacion(resp)) {
@@ -487,7 +526,7 @@ async function executeFallbackCascade(
     }
   }
 
-  return null;
+  return noServido;
 }
 
 /**
