@@ -37,7 +37,7 @@ describe("ProductSearchModal", () => {
     }
   });
 
-  it("al presionar Enter agrega al carrito y borra el codigo para el siguiente escaneo", async () => {
+  it("al presionar Enter agrega al carrito y cierra la busqueda para ver el carrito", async () => {
     render(<ProductSearchModal tenant="motoshop" />);
 
     const input = await screen.findByPlaceholderText(/escribe para buscar/i);
@@ -50,7 +50,17 @@ describe("ProductSearchModal", () => {
       const cart = usePOSStore.getState().cart;
       expect(cart).toHaveLength(1);
       expect(cart[0]?.product.sku).toBe("LL-01");
-      expect((input as HTMLInputElement).value).toBe("");
     });
+    expect(usePOSStore.getState().isSearchModalOpen).toBe(false);
+    expect(screen.queryByPlaceholderText(/escribe para buscar/i)).toBeNull();
+  });
+
+  it("al hacer clic en una fila agrega el producto y cierra la busqueda", async () => {
+    render(<ProductSearchModal tenant="motoshop" />);
+
+    fireEvent.click(await screen.findByText("Llanta Sellomatic 90/90"));
+
+    expect(usePOSStore.getState().cart[0]?.product.sku).toBe("LL-01");
+    expect(usePOSStore.getState().isSearchModalOpen).toBe(false);
   });
 });
