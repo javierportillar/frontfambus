@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  consultarVentasPOS,
   discardPendingSale,
   getPendingSales,
+  listarVentasPOS,
   submitSale,
   syncPendingSale,
   ventaPosToSalePayload,
@@ -229,5 +231,52 @@ describe("cola de pendientes · acciones por venta", () => {
     expect(payload.payments[0]?.method).toBe("TRANSFERENCIA");
     expect(payload.serverTotals?.totfven).toBe(9800);
     expect(payload.tenant).toBe("masvital");
+  });
+});
+
+describe("consultarVentasPOS · respaldo de la nube", () => {
+  it("con la PC en vivo devuelve las ventas sin respaldo", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      respuesta(200, { fecha: "2026-12-12", ventas: [{ numfven: "1" }], fuente: "en_vivo" }),
+    );
+
+    const listado = await consultarVentasPOS("2026-12-12");
+
+    expect(listado.fuente).toBe("en_vivo");
+    expect(listado.respaldo).toBeNull();
+    expect(listado.ventas).toHaveLength(1);
+  });
+
+  it("con la PC apagada marca el listado como respaldo", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      respuesta(200, {
+        fecha: "2026-12-12",
+        ventas: [{ numfven: "4859" }, { numfven: "4858" }],
+        fuente: "respaldo",
+        respaldo: { motivo: "sin_pc", ultima_factura: "2026-12-12T19:35", total_facturas: 2 },
+      }),
+    );
+
+    const listado = await consultarVentasPOS("2026-12-12");
+
+    expect(listado.fuente).toBe("respaldo");
+    expect(listado.respaldo).toEqual({
+      motivo: "sin_pc",
+      ultima_factura: "2026-12-12T19:35",
+      total_facturas: 2,
+    });
+    expect(await listarVentasPOS("2026-12-12")).toHaveLength(2);
+  });
+
+  it("muestra el mensaje del backend, no el JSON crudo", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      respuesta(503, {
+        detail: { code: "respaldo_no_disponible", message: "La PC del negocio no responde." },
+      }),
+    );
+
+    await expect(consultarVentasPOS("2026-12-12")).rejects.toThrow(
+      "No se pudieron leer las ventas: La PC del negocio no responde.",
+    );
   });
 });

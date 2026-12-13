@@ -4,9 +4,10 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   anularVentaPOS,
+  consultarVentasPOS,
   listarComprobantesFoto,
-  listarVentasPOS,
   ventaPosToSalePayload,
+  type RespaldoVentasPOS,
   type VentaPOS,
 } from "@/lib/api/pos";
 import { listarVentasVerificadas, type VentaVerificada } from "@/lib/erp/bank";
@@ -28,6 +29,55 @@ function hoyISO(): string {
   return `${ahora.getFullYear()}-${mes}-${dia}`;
 }
 
+/** "12 dic, 7:35 p. m." de la última factura que la PC subió a la nube. */
+function horaDelRespaldo(iso: string | null): string | null {
+  if (!iso) return null;
+  const fecha = new Date(iso);
+  if (Number.isNaN(fecha.getTime())) return null;
+  return fecha.toLocaleString("es-CO", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/** Aviso de que la lista sale de la copia de la nube y no de la PC. */
+function AvisoRespaldo({
+  respaldo,
+  listadas,
+}: {
+  respaldo: RespaldoVentasPOS;
+  listadas: number;
+}): JSX.Element {
+  const ultima = horaDelRespaldo(respaldo.ultima_factura);
+  return (
+    <div
+      role="status"
+      data-testid="aviso-respaldo"
+      className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-950"
+    >
+      <p className="font-bold">
+        {respaldo.motivo === "mysql_caida"
+          ? "La base de SgHermes de la PC no responde: mostrando el respaldo de la nube."
+          : "La PC del negocio está apagada o sin conexión: mostrando el respaldo de la nube."}
+      </p>
+      <p>
+        {ultima
+          ? `Llega hasta la última factura que la PC alcanzó a subir (${ultima}). `
+          : "Tiene las facturas que la PC alcanzó a subir antes de apagarse. "}
+        Incluye todas las facturas del día, también las hechas en SgHermes de escritorio.
+        No trae el detalle de pagos ni el cajero, y para anular la PC debe estar encendida.
+      </p>
+      {respaldo.total_facturas > listadas && (
+        <p>
+          Se muestran las {listadas} más recientes de {respaldo.total_facturas}.
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Ventas hechas por el POS web.
  *
@@ -35,6 +85,10 @@ function hoyISO(): string {
  * que se factura a mano en el escritorio no deja fila ahí. Cada venta se puede
  * expandir para ver productos y pagos, y muestra si el pago fue verificado
  * contra el banco (el mismo dato que estampa la tarjeta del día).
+ *
+ * Con la PC apagada la lista sale del respaldo de la nube (todas las facturas
+ * del día que la PC alcanzó a subir), con un aviso y sin acciones que
+ * necesiten la PC.
  */
 export default function PosFacturasPage(): JSX.Element {
   const currentTenant = useAuthStore((s) => s.currentTenant);
@@ -49,6 +103,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
   const { addToast } = useToast();
   const [fecha, setFecha] = useState(hoyISO());
   const [ventas, setVentas] = useState<VentaPOS[]>([]);
+  const [respaldo, setRespaldo] = useState<RespaldoVentasPOS | null>(null);
   const [verificadas, setVerificadas] = useState<Map<string, VentaVerificada>>(new Map());
   const [fotosSet, setFotosSet] = useState<Set<string>>(new Set());
   const [fotoModalTarget, setFotoModalTarget] = useState<ComprobanteFotoTarget | null>(null);
@@ -69,12 +124,13 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
     setCargando(true);
     setError(null);
     try {
-      const [lista, verificadasDia, fotosDia] = await Promise.all([
-        listarVentasPOS(dia),
+      const [listado, verificadasDia, fotosDia] = await Promise.all([
+        consultarVentasPOS(dia),
         listarVentasVerificadas(dia),
         listarComprobantesFoto(dia),
       ]);
-      setVentas(lista);
+      setVentas(listado.ventas);
+      setRespaldo(listado.respaldo);
       setVerificadas(
         new Map(
           verificadasDia.map((v) => [`${v.cod_clase}-${v.num_documento}`, v] as const),
@@ -86,6 +142,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
     } catch (err) {
       setError(err instanceof Error ? err.message : "No se pudieron cargar las ventas.");
       setVentas([]);
+      setRespaldo(null);
     } finally {
       setCargando(false);
     }
@@ -172,11 +229,15 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
         </p>
       )}
 
+      {!cargando && respaldo && <AvisoRespaldo respaldo={respaldo} listadas={ventas.length} />}
+
       {cargando ? (
         <p className="text-sm text-text-muted">Cargando…</p>
       ) : ventas.length === 0 ? (
         <p className="rounded-xl border border-border bg-surface p-6 text-center text-sm text-text-muted">
-          No hay ventas del POS en ese día.
+          {respaldo
+            ? "El respaldo de la nube no tiene facturas de ese día."
+            : "No hay ventas del POS en ese día."}
         </p>
       ) : (
         <div className="space-y-2">
@@ -233,11 +294,11 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
                       <div className="grid flex-1 grid-cols-2 gap-2 md:grid-cols-4">
                         <div>
                           <span className="text-text-muted">Cajero:</span>{" "}
-                          <strong>{venta.cajero}</strong>
+                          <strong>{venta.cajero || "—"}</strong>
                         </div>
                         <div>
                           <span className="text-text-muted">Caja:</span>{" "}
-                          <strong>{venta.caja}</strong>
+                          <strong>{venta.caja || "—"}</strong>
                         </div>
                         <div>
                           <span className="text-text-muted">NIT:</span>{" "}
@@ -259,7 +320,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
                       </button>
                     </div>
 
-                    {puedeAnular && !venta.anulada && venta.origen !== "SgHermes" && (
+                    {puedeAnular && !respaldo && !venta.anulada && venta.origen !== "SgHermes" && (
                       <button
                         type="button"
                         onClick={() => abrirAnulacion(venta)}
@@ -325,6 +386,12 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
                       </tbody>
                     </table>
 
+                    {respaldo && venta.pagos.length === 0 && (
+                      <p className="text-text-muted">
+                        Forma de pago: <strong>{venta.formapago || "—"}</strong> (el respaldo no
+                        trae el detalle de pagos).
+                      </p>
+                    )}
                     <div className="flex flex-wrap gap-2">
                       {venta.pagos.map((pago, i) => (
                         <span

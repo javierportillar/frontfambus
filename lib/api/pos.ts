@@ -663,13 +663,50 @@ export interface VentaPOS {
   cajero: string;
   anulada: boolean;
   fecha_anulacion?: string | null;
-  origen?: "POS web" | "SgHermes";
+  /** `null` en el respaldo de la nube: ahí no se sabe si vino del POS web. */
+  origen?: "POS web" | "SgHermes" | null;
   lineas: VentaPOSDetalle[];
   pagos: VentaPOSPago[];
 }
 
-/** Ventas creadas por el POS web en ese día (con líneas y pagos). */
-export async function listarVentasPOS(fecha: string): Promise<VentaPOS[]> {
+/** De dónde salió el listado cuando la PC del negocio no respondió. */
+export interface RespaldoVentasPOS {
+  /** `sin_pc` (respondió la nube) o `mysql_caida` (la PC sin su base). */
+  motivo: string;
+  /** Hora de la última factura que la PC alcanzó a subir (ISO, hora local). */
+  ultima_factura: string | null;
+  /** Facturas del día en el respaldo (puede ser más que las listadas). */
+  total_facturas: number;
+}
+
+export interface ListadoVentasPOS {
+  ventas: VentaPOS[];
+  /** `respaldo`: copia de la nube; `en_vivo`: la MySQL de la PC. */
+  fuente: "en_vivo" | "respaldo";
+  respaldo: RespaldoVentasPOS | null;
+}
+
+/** Mensaje legible de un error del backend (JSON `detail` o texto). */
+function mensajeDelBackend(cuerpo: string): string {
+  try {
+    const data: unknown = JSON.parse(cuerpo);
+    const detail = data && typeof data === "object" ? (data as { detail?: unknown }).detail : null;
+    if (typeof detail === "string" && detail.trim()) return detail;
+    if (detail && typeof detail === "object") {
+      const message = (detail as { message?: unknown }).message;
+      if (typeof message === "string" && message.trim()) return message;
+    }
+  } catch {
+    // No era JSON: se muestra el texto tal cual.
+  }
+  return cuerpo.slice(0, 160);
+}
+
+/**
+ * Ventas del día con su origen: las del POS web (y anuladas) leídas en vivo de
+ * la PC o, si la PC está apagada, todas las facturas del respaldo de la nube.
+ */
+export async function consultarVentasPOS(fecha: string): Promise<ListadoVentasPOS> {
   const resp = await apiFetch(
     `/api/pos/sales?fecha=${encodeURIComponent(fecha)}`,
     { method: "GET", headers: { "X-Request-Id": generateRequestId() } },
@@ -677,14 +714,24 @@ export async function listarVentasPOS(fecha: string): Promise<VentaPOS[]> {
   if (!resp.ok) {
     const cuerpo = await resp.text().catch(() => "");
     throw new Error(
-      cuerpo.trim() ? `No se pudieron leer las ventas: ${cuerpo.slice(0, 160)}` : "No se pudieron leer las ventas.",
+      cuerpo.trim()
+        ? `No se pudieron leer las ventas: ${mensajeDelBackend(cuerpo)}`
+        : "No se pudieron leer las ventas.",
     );
   }
   const data: unknown = await resp.json();
-  const ventas = data && typeof data === "object" && Array.isArray((data as { ventas?: unknown }).ventas)
-    ? (data as { ventas: VentaPOS[] }).ventas
-    : [];
-  return ventas;
+  const obj = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  const ventas = Array.isArray(obj.ventas) ? (obj.ventas as VentaPOS[]) : [];
+  const respaldo =
+    obj.fuente === "respaldo" && obj.respaldo && typeof obj.respaldo === "object"
+      ? (obj.respaldo as RespaldoVentasPOS)
+      : null;
+  return { ventas, fuente: respaldo ? "respaldo" : "en_vivo", respaldo };
+}
+
+/** Ventas creadas por el POS web en ese día (con líneas y pagos). */
+export async function listarVentasPOS(fecha: string): Promise<VentaPOS[]> {
+  return (await consultarVentasPOS(fecha)).ventas;
 }
 
 /** Anula la factura en el ERP del negocio activo, con una clave reintentable. */
