@@ -16,6 +16,12 @@ const BANK_JOB_PATH = /^\/api\/erp\/bank\/verificaciones\/[^/]+$/;
 const BANK_VENTA_STAMP_PATH = /^\/api\/erp\/bank\/ventas\/[^/]+\/[^/]+\/verificacion$/;
 const ERP_ANNULMENT_PATH = /^\/api\/erp\/documents\/[^/]+\/\d+\/annulment$/;
 /**
+ * Altas y ediciones de terceros (Maestros y la caja): escriben en el
+ * `terceros` de SgHermes del negocio, así que van a su PC y nunca cascadean.
+ */
+const ERP_TERCERO_WRITE_PATH = /^\/api\/erp\/terceros(\/[^/]+)?$/;
+const POS_CUSTOMERS_PATH = "/api/pos/customers";
+/**
  * Internal header used by the bank client for its single unpinned fallback: the
  * proxy must pick a base distinct from the pinned node that just failed.
  */
@@ -111,6 +117,10 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
       req.method === "POST" && BANK_VENTA_STAMP_PATH.test(pathname);
     const isErpAnnulment =
       req.method === "POST" && ERP_ANNULMENT_PATH.test(pathname);
+    const isTerceroWrite =
+      ((req.method === "POST" || req.method === "PATCH") &&
+        ERP_TERCERO_WRITE_PATH.test(pathname)) ||
+      (req.method === "POST" && pathname === POS_CUSTOMERS_PATH);
     const isBankJobPoll = req.method === "GET" && BANK_JOB_PATH.test(pathname);
     const esVentaPos = req.method === "POST" && pathname === "/api/pos/sales";
     // Nodo del negocio para lecturas (métricas, catálogo, listas) y para
@@ -185,7 +195,7 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
       resp = respuestaNodo;
       isFallback = true;
       base = nodoBancoPropio;
-    } else if (isBankStamp || isErpAnnulment) {
+    } else if (isBankStamp || isErpAnnulment || isTerceroWrite) {
       // Estas escrituras modifican el ERP o su registro enlazado. Deben llegar
       // al nodo propio del tenant: un failover genérico podría guardar o anular
       // el mismo número en la base de datos del otro negocio.
@@ -215,7 +225,9 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
             detail: {
               message: isErpAnnulment
                 ? "La PC de este negocio no responde; no se envió la anulación a otro ERP."
-                : "No se pudo guardar la verificación en la PC de este negocio.",
+                : isTerceroWrite
+                  ? "La PC de este negocio no responde; el tercero no se guardó."
+                  : "No se pudo guardar la verificación en la PC de este negocio.",
               code: "nodo_no_disponible",
               retryable: true,
             },

@@ -7,7 +7,7 @@ import {
   MOTOSHOP_LOCAL_BASE,
   PRIMARY_API_BASE,
 } from "@/lib/api/backendFailover";
-import { GET, POST } from "./route";
+import { GET, PATCH, POST } from "./route";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? PRIMARY_API_BASE;
 
@@ -533,6 +533,63 @@ describe("Proxy route · reintento antes de despertar a Render", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.every((call) => String(call[0]).includes("masvital-local"))).toBe(true);
+  });
+
+  it("fija las altas y ediciones de terceros (Maestros y caja) al nodo del tenant", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ nitter: "1085320887" }), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const crear = async (path: string[]): Promise<Response> =>
+      POST(
+        new NextRequest(`http://localhost/api/${path.join("/")}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-tenant": "masvital" },
+          body: JSON.stringify({ nitter: "1085320887" }),
+        }),
+        { params: { path } },
+      );
+
+    await crear(["pos", "customers"]);
+    await crear(["erp", "terceros"]);
+    await PATCH(
+      new NextRequest("http://localhost/api/erp/terceros/1085320887", {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "x-tenant": "masvital" },
+        body: JSON.stringify({ telter: "3001234567" }),
+      }),
+      { params: { path: ["erp", "terceros", "1085320887"] } },
+    );
+
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([
+      `${MASVITAL_LOCAL_BASE}/api/pos/customers`,
+      `${MASVITAL_LOCAL_BASE}/api/erp/terceros`,
+      `${MASVITAL_LOCAL_BASE}/api/erp/terceros/1085320887`,
+    ]);
+  });
+
+  it("si la PC del negocio no responde, el alta de tercero no cae en otro ERP", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await POST(
+      new NextRequest("http://localhost/api/pos/customers", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tenant": "masvital" },
+        body: JSON.stringify({ nitter: "1085320887" }),
+      }),
+      { params: { path: ["pos", "customers"] } },
+    );
+
+    expect(res.status).toBe(503);
+    expect(fetchMock.mock.calls.every((call) => String(call[0]).includes("masvital-local"))).toBe(true);
+    await expect(res.json()).resolves.toMatchObject({
+      detail: { code: "nodo_no_disponible", message: expect.stringContaining("tercero") },
+    });
   });
 });
 

@@ -64,7 +64,14 @@ describe("terceroValuesFromRecord", () => {
     expect(values.cupblo).toBe("R");
     expect(values.inater).toBe("NO");
     expect(values.perjur).toBe("N");
+    expect(values.tipnit).toBe("13");
     expect(values.emails).toEqual([]);
+  });
+
+  it("lee la jurídica de SgHermes (\"J\") como jurídica", () => {
+    const values = terceroValuesFromRecord({ ...TERCERO, tipnit: "31", perjur: "J" } as Tercero);
+    expect(values.tipnit).toBe("31");
+    expect(values.perjur).toBe("S");
   });
 });
 
@@ -79,7 +86,8 @@ describe("buildTerceroCreatePayload", () => {
 
     expect(payload).toEqual({
       nitter: "900123456",
-      tipnit: "N",
+      // La fila vieja con "N" se manda con el código DIAN de SgHermes.
+      tipnit: "31",
       digter: "8",
       perjur: "S",
       apeter: "Restrepo",
@@ -108,8 +116,16 @@ describe("buildTerceroCreatePayload", () => {
 
     expect(payload.cupblo).toBe("R");
     expect(payload.inater).toBe("NO");
-    expect(payload.tipnit).toBe("N");
+    expect(payload.tipnit).toBe("13");
     expect(payload.perjur).toBe("N");
+  });
+
+  it("manda el código DIAN del tipo de documento, como SgHermes", () => {
+    const base = terceroValuesFromRecord(TERCERO);
+    expect(buildTerceroCreatePayload({ ...base, tipnit: "13" }).tipnit).toBe("13");
+    expect(buildTerceroCreatePayload({ ...base, tipnit: "31" }).tipnit).toBe("31");
+    expect(buildTerceroCreatePayload({ ...base, tipnit: "22" }).tipnit).toBe("22");
+    expect(buildTerceroCreatePayload({ ...base, tipnit: "C" }).tipnit).toBe("13");
   });
 
   it("limpia los correos y limita a los 10 que acepta el schema", () => {

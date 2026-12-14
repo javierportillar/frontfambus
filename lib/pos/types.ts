@@ -22,6 +22,8 @@ export interface Customer {
   id: string;
   name: string;
   nit: string; // Documento / Cédula / NIT
+  /** Código DIAN del documento del tercero ("13" cédula, "31" NIT…). */
+  tipnit?: string;
   phone?: string;
   email?: string;
   address?: string;
