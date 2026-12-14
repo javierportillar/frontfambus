@@ -33,8 +33,9 @@ import {
   prepararFotoComprobante,
   type ComprobanteFotoPreparada,
 } from "@/lib/pos/imageCompression";
-import { listTerceros } from "@/lib/erp/client";
-import type { Tercero } from "@/lib/erp/types";
+import { clienteParaVenta, type ClientePOS } from "@/lib/pos/clientes";
+import { SelectorCliente } from "./SelectorCliente";
+import { etiquetaTipnit } from "@/lib/erp/tiposDocumento";
 import { documentoHabilitado } from "@/lib/pos/types";
 import type { Customer, PaymentMethod, PaymentEntry, SalePayload } from "@/lib/pos/types";
 import { useToastOptional } from "@/lib/ui/Toast";
@@ -143,6 +144,7 @@ export function PaymentModal({
   const cart = usePOSStore((s) => s.cart);
   const customer = usePOSStore((s) => s.customer);
   const setCustomer = usePOSStore((s) => s.setCustomer);
+  const resetCustomer = usePOSStore((s) => s.resetCustomer);
   const documentType = usePOSStore((s) => s.documentType);
   const setDocumentType = usePOSStore((s) => s.setDocumentType);
   const session = usePOSStore((s) => s.session);
@@ -177,12 +179,7 @@ export function PaymentModal({
 
   // Edición rápida de cliente
   const [isEditingCustomer, setIsEditingCustomer] = useState(false);
-  const [customerNit, setCustomerNit] = useState(customer.nit);
-  const [customerName, setCustomerName] = useState(customer.name);
-  const [customerSearchQuery, setCustomerSearchQuery] = useState("");
-  const [customerSearchResults, setCustomerSearchResults] = useState<Tercero[]>([]);
-  const [isSearchingCustomer, setIsSearchingCustomer] = useState(false);
-  const [showManualCustomerInput, setShowManualCustomerInput] = useState(false);
+  const [avisoCliente, setAvisoCliente] = useState<string | null>(null);
 
   // Foto opcional del comprobante de transferencia
   const [receiptPhoto, setReceiptPhoto] = useState<ComprobanteFotoPreparada | null>(null);
@@ -240,18 +237,13 @@ export function PaymentModal({
   // verificación bancaria reiniciaría el modal (y volvería a EFECTIVO).
   useEffect(() => {
     if (isPaymentModalOpen) {
-      const clienteActual = usePOSStore.getState().customer;
       setPaymentMode("UNA_FORMA");
       setCashReceived(totals.total);
       setSelectedMethod("EFECTIVO");
       setReference("");
       setErrorMessage(null);
       setIsEditingCustomer(false);
-      setShowManualCustomerInput(false);
-      setCustomerSearchQuery("");
-      setCustomerSearchResults([]);
-      setCustomerNit(clienteActual.nit);
-      setCustomerName(clienteActual.name);
+      setAvisoCliente(null);
       clearReceiptPhoto();
       setIsPreparingPhoto(false);
       setBankJobId(null);
@@ -331,7 +323,6 @@ export function PaymentModal({
           nombrePagador: candidato.pagadorNombre,
         };
         setCustomer({ ...actual, name: candidato.pagadorNombre });
-        setCustomerName(candidato.pagadorNombre);
       }
     },
     [setCustomer],
@@ -495,8 +486,10 @@ export function PaymentModal({
     setBankDurationSeconds(null);
     appliedCandidateRef.current = null;
     try {
-      const nitter = customerNit.trim();
-      const nombreEsperado = customerName.trim();
+      // El cliente de la venta (tercero de SgHermes o Consumidor Final).
+      const clienteVenta = usePOSStore.getState().customer;
+      const nitter = clienteVenta.nit.trim();
+      const nombreEsperado = clienteVenta.name.trim();
 
       // En pagos múltiples (sgHermes), verificar la porción total de transferencia, no el total completo de la factura
       let valorAVerificar = totals.total;
@@ -540,36 +533,6 @@ export function PaymentModal({
       setIsVerifyingBank(false);
     }
   }
-
-  // Búsqueda en vivo de clientes por NIT o Nombre
-  useEffect(() => {
-    const query = customerSearchQuery.trim();
-    if (query.length < 2) {
-      setCustomerSearchResults([]);
-      setIsSearchingCustomer(false);
-      return;
-    }
-
-    let active = true;
-    setIsSearchingCustomer(true);
-    const timer = setTimeout(async () => {
-      try {
-        const results = await listTerceros({ search: query, limit: 6 });
-        if (active) {
-          setCustomerSearchResults(results ?? []);
-        }
-      } catch {
-        if (active) setCustomerSearchResults([]);
-      } finally {
-        if (active) setIsSearchingCustomer(false);
-      }
-    }, 250);
-
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [customerSearchQuery]);
 
   // Manejo de diálogo nativo
   useEffect(() => {
@@ -710,50 +673,17 @@ export function PaymentModal({
   }
 
   function handleSelectConsumidorFinal(): void {
-    const finalCustomer = {
-      ...customer,
-      nit: "222222222",
-      name: "CONSUMIDOR FINAL",
-    };
-    setCustomer(finalCustomer);
-    setCustomerNit("222222222");
-    setCustomerName("CONSUMIDOR FINAL");
-    setCustomerSearchQuery("");
-    setCustomerSearchResults([]);
+    // Consumidor Final completo (sin el teléfono ni el tipo de documento del
+    // cliente anterior).
+    resetCustomer();
+    setAvisoCliente(null);
     setIsEditingCustomer(false);
-    setShowManualCustomerInput(false);
   }
 
-  function handleSelectTercero(t: Tercero): void {
-    const displayName =
-      t.razsoc?.trim() ||
-      [t.nomter, t.nomter2, t.apeter, t.apeter2].filter(Boolean).join(" ").trim() ||
-      t.nomcom?.trim() ||
-      "Cliente";
-    const selected = {
-      ...customer,
-      nit: t.nitter,
-      name: displayName,
-      phone: t.telter || t.movter || customer.phone,
-      address: t.dirter || customer.address,
-    };
-    setCustomer(selected);
-    setCustomerNit(t.nitter);
-    setCustomerName(displayName);
-    setCustomerSearchQuery("");
-    setCustomerSearchResults([]);
+  function handleSelectCliente(cliente: ClientePOS, creado: boolean): void {
+    setCustomer(clienteParaVenta(cliente));
+    setAvisoCliente(creado ? `Cliente ${cliente.nombre} creado en Terceros.` : null);
     setIsEditingCustomer(false);
-    setShowManualCustomerInput(false);
-  }
-
-  function handleSaveCustomer(): void {
-    setCustomer({
-      ...customer,
-      nit: customerNit.trim() || "222222222",
-      name: customerName.trim() || "Consumidor Final",
-    });
-    setIsEditingCustomer(false);
-    setShowManualCustomerInput(false);
   }
 
   async function handleSelectPhotoFile(
@@ -1112,7 +1042,12 @@ export function PaymentModal({
               <p className="truncate text-base font-black text-text-primary" title={customer.name}>
                 {customer.name}
               </p>
-              <p className="font-mono text-sm text-text-muted">NIT {customer.nit}</p>
+              <p className="font-mono text-sm text-text-muted">
+                {!NITS_CONSUMIDOR_FINAL.has(customer.nit.trim()) && customer.tipnit
+                  ? etiquetaTipnit(customer.tipnit)
+                  : "NIT"}{" "}
+                {customer.nit}
+              </p>
             </div>
           )}
 
@@ -1121,7 +1056,7 @@ export function PaymentModal({
               type="button"
               onClick={handleSelectConsumidorFinal}
               className={`rounded-xl px-2.5 py-2 text-xs font-bold transition-all ${
-                customer.nit === "222222222"
+                NITS_CONSUMIDOR_FINAL.has(customer.nit.trim())
                   ? "bg-primary text-primary-fg shadow-xs"
                   : "bg-surface border border-border text-text-secondary hover:bg-surface-alt hover:text-text-primary"
               }`}
@@ -1130,127 +1065,39 @@ export function PaymentModal({
               Consumidor final
             </button>
             <button
+              id="payment-customer-toggle"
               type="button"
               onClick={() => {
+                setAvisoCliente(null);
                 setIsEditingCustomer(!isEditingCustomer);
-                setShowManualCustomerInput(false);
               }}
               aria-expanded={isEditingCustomer}
+              aria-controls="payment-customer-panel"
               className="rounded-xl bg-surface border border-border px-2.5 py-2 text-xs font-bold text-primary hover:bg-surface-alt transition-colors"
             >
               {isEditingCustomer ? "Cerrar búsqueda" : "Cambiar cliente"}
             </button>
           </div>
 
-          {isEditingCustomer ? (
-            <div className="mt-3 space-y-2.5">
-              {/* Buscador de terceros en vivo */}
-              <div>
-                <label className="text-[11px] font-bold text-text-muted block mb-1">
-                  Buscar por Cédula, NIT o Nombre
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={customerSearchQuery}
-                    onChange={(e) => setCustomerSearchQuery(e.target.value)}
-                    placeholder="Escribe el nombre o documento..."
-                    className="w-full rounded-xl border border-border bg-surface px-3 py-2 pl-8 text-xs font-medium focus:border-primary focus:outline-none"
-                    autoFocus
-                  />
-                  <span className="absolute left-2.5 top-2.5 text-xs text-text-muted">
-                    🔍
-                  </span>
-                  {isSearchingCustomer && (
-                    <span className="absolute right-3 top-2.5 text-xs font-bold text-primary animate-pulse">
-                      Buscando...
-                    </span>
-                  )}
-                </div>
-              </div>
+          {avisoCliente && !isEditingCustomer && (
+            <p role="status" className="mt-2 text-xs font-semibold text-emerald-700">
+              {avisoCliente}
+            </p>
+          )}
 
-              {/* Lista de resultados de búsqueda */}
-              {customerSearchResults.length > 0 && (
-                <div className="max-h-36 overflow-y-auto rounded-xl border border-border bg-surface divide-y divide-border shadow-xs">
-                  {customerSearchResults.map((t) => {
-                    const name =
-                      t.razsoc?.trim() ||
-                      [t.nomter, t.nomter2, t.apeter, t.apeter2].filter(Boolean).join(" ").trim() ||
-                      t.nomcom?.trim() ||
-                      "Cliente";
-                    return (
-                      <button
-                        key={t.nitter}
-                        type="button"
-                        onClick={() => handleSelectTercero(t)}
-                        className="w-full text-left px-3 py-2 hover:bg-primary/10 transition-colors flex items-center justify-between gap-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-text-primary truncate">{name}</p>
-                          <p className="text-[10px] font-mono text-text-muted">NIT: {t.nitter}</p>
-                        </div>
-                        <span className="shrink-0 text-[10px] font-bold text-primary">
-                          Seleccionar ↵
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {customerSearchQuery.trim().length >= 2 && !isSearchingCustomer && customerSearchResults.length === 0 && (
-                <p className="text-[11px] text-text-muted italic px-1">
-                  No se encontraron terceros registrados con ese criterio.
-                </p>
-              )}
-
-              {/* Opción de ingreso manual */}
-              <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowManualCustomerInput(!showManualCustomerInput)}
-                  className="text-[11px] font-bold text-text-secondary hover:text-primary transition-colors flex items-center gap-1"
-                >
-                  <span>{showManualCustomerInput ? "▼" : "▶"}</span>
-                  <span>O ingresar manualmente (nuevo cliente sin registrar)</span>
-                </button>
-
-                {showManualCustomerInput && (
-                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-xl border border-border bg-surface">
-                    <div>
-                      <label className="text-[11px] font-bold text-text-muted">NIT / Cédula</label>
-                      <input
-                        type="text"
-                        value={customerNit}
-                        onChange={(e) => setCustomerNit(e.target.value)}
-                        placeholder="222222222"
-                        className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium focus:border-primary focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-bold text-text-muted">Nombre o Razón Social</label>
-                      <input
-                        type="text"
-                        value={customerName}
-                        onChange={(e) => setCustomerName(e.target.value)}
-                        placeholder="Consumidor Final"
-                        className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium focus:border-primary focus:outline-none"
-                      />
-                    </div>
-                    <div className="sm:col-span-2 flex justify-end gap-2 mt-1">
-                      <button
-                        type="button"
-                        onClick={handleSaveCustomer}
-                        className="rounded-lg bg-primary px-3 py-1 text-xs font-bold text-primary-fg"
-                      >
-                        Aplicar Datos
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
+          {isEditingCustomer && (
+            <div className="mt-3">
+              <SelectorCliente
+                id="payment-customer-panel"
+                idBuscador="payment-customer-search"
+                onElegido={handleSelectCliente}
+                onCerrar={() => {
+                  setIsEditingCustomer(false);
+                  document.getElementById("payment-customer-toggle")?.focus();
+                }}
+              />
             </div>
-          ) : null}
+          )}
 
           <div className="mt-3">
             <label htmlFor="docTypeSelect" className="mb-1 block text-xs font-bold text-text-muted">
