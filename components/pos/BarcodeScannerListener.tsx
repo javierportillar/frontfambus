@@ -157,6 +157,15 @@ export function BarcodeScannerListener({
         return;
       }
 
+      // Atajo F2: otra venta; la actual queda en espera.
+      if (e.key === "F2") {
+        e.preventDefault();
+        if (usePOSStore.getState().nuevaVenta()) {
+          document.getElementById("cart-product-search")?.focus();
+        }
+        return;
+      }
+
       // Atajo F7: Abrir búsqueda de productos
       if (e.key === "F7") {
         e.preventDefault();

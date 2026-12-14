@@ -13,10 +13,12 @@ import { CartItemList } from "@/components/pos/CartItemList";
 import { CartCustomerEditor } from "@/components/pos/CartCustomerEditor";
 import { CartProductSearch } from "@/components/pos/CartProductSearch";
 import { DuplicateLineDialog } from "@/components/pos/DuplicateLineDialog";
+import { VentasAbiertas, idPestanaVenta } from "@/components/pos/VentasAbiertas";
 import { PaymentModal } from "@/components/pos/PaymentModal";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
 import { PendingSalesPanel } from "@/components/pos/PendingSalesPanel";
 import { useCatalogoPOS } from "@/lib/pos/catalogo";
+import { useVentasGuardadas } from "@/lib/pos/ventasGuardadas";
 import { documentoHabilitado } from "@/lib/pos/types";
 import type { PaymentEntry, SalePayload } from "@/lib/pos/types";
 
@@ -35,6 +37,9 @@ export default function POSPage(): JSX.Element {
   useEffect(() => {
     setTenant(currentTenant);
   }, [currentTenant, setTenant]);
+  // Ventas en espera: se recuperan al recargar (después de fijar el negocio).
+  useVentasGuardadas(currentTenant);
+  const ventaActivaId = usePOSStore((s) => s.ventaActivaId);
 
   // Al abrir el POS, refrescar el nombre visible desde el perfil autenticado.
   // Esto corrige sesiones persistidas que aún conservaban el usuario de login.
@@ -285,15 +290,18 @@ export default function POSPage(): JSX.Element {
           cliente, y abre el modal de productos en tabla (el mismo de F7). */}
       <main className="mx-auto flex w-full min-w-0 max-w-7xl flex-1 flex-col p-2 sm:p-4">
         <section
-          aria-labelledby="pos-cart-title"
-          className="flex min-h-[22rem] flex-col rounded-3xl border border-border bg-surface p-4 shadow-sm"
+          id="pos-venta-panel"
+          role="tabpanel"
+          aria-labelledby={idPestanaVenta(ventaActivaId)}
+          className="flex min-h-[22rem] flex-col rounded-3xl border border-border bg-surface p-4 pt-3 shadow-sm"
         >
-          {/* Cabecera del carrito: título y cajero */}
-          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <h2 id="pos-cart-title" className="text-lg font-bold text-text-primary">
-              Productos en el carrito
-            </h2>
-            <p className="text-xs text-text-muted">
+          <h2 className="sr-only">Productos en el carrito</h2>
+          {/* Ventas abiertas (pestañas) y cajero. La venta visible es la que
+              recibe la pistola, el buscador y el cobro. */}
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-border">
+            <VentasAbiertas />
+            {/* En pantallas angostas el espacio es de las pestañas. */}
+            <p className="hidden pb-2 text-xs text-text-muted sm:block">
               Cajero: <span className="font-semibold text-text-secondary">{cashierName}</span>
             </p>
           </div>

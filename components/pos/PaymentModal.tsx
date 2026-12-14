@@ -149,7 +149,7 @@ export function PaymentModal({
   const recordSaleInSession = usePOSStore((s) => s.recordSaleInSession);
   const setLastSale = usePOSStore((s) => s.setLastSale);
   const openReceipt = usePOSStore((s) => s.openReceipt);
-  const clearCart = usePOSStore((s) => s.clearCart);
+  const cerrarVentaCobrada = usePOSStore((s) => s.cerrarVentaCobrada);
   const getTotals = usePOSStore((s) => s.getTotals);
 
   const titleId = useId();
@@ -1006,7 +1006,9 @@ export function PaymentModal({
         // Almacenar última venta y abrir recibo
         setLastSale(result.sale);
         closePaymentModal();
-        clearCart();
+        // La venta cobrada sale de las abiertas; las que están en espera
+        // siguen ahí y la caja queda en una venta limpia.
+        cerrarVentaCobrada();
         openReceipt();
         onSaleComplete?.(result.sale);
       } else {

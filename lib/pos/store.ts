@@ -32,6 +32,54 @@ export interface PendingDuplicate {
 }
 
 /**
+ * Una venta abierta de la caja: un borrador de factura con sus propias líneas,
+ * su cliente (tercero) y su tipo de documento. El número de factura se asigna
+ * sólo al cobrarla (`submitSale`), así que tener ventas en espera no gasta
+ * consecutivos ni deja huecos; el inventario tampoco se descuenta hasta cobrar.
+ *
+ * La venta visible vive en `cart`/`customer`/`documentType` (lo que ya usan
+ * todos los componentes); `ventas` guarda la foto de las demás y se pone al
+ * día con la visible al cambiar de venta.
+ */
+export interface VentaAbierta {
+  id: string;
+  /** "Venta 1", "Venta 2"…: el menor número libre. */
+  numero: number;
+  cart: CartItem[];
+  customer: Customer;
+  documentType: DocumentType;
+  creadaEn: number;
+}
+
+/** Más pestañas que esto ya no caben ni se distinguen en la caja. */
+export const MAX_VENTAS_ABIERTAS = 6;
+
+function idDeVenta(): string {
+  return `venta-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function crearVenta(existentes: readonly VentaAbierta[]): VentaAbierta {
+  const usados = new Set(existentes.map((v) => v.numero));
+  let numero = 1;
+  while (usados.has(numero)) numero += 1;
+  return {
+    id: idDeVenta(),
+    numero,
+    cart: [],
+    customer: DEFAULT_CUSTOMER,
+    documentType: DOCUMENTO_POR_DEFECTO,
+    creadaEn: Date.now(),
+  };
+}
+
+/** Sin productos y con Consumidor Final: no hay nada que guardar en ella. */
+export function ventaVacia(venta: Pick<VentaAbierta, "cart" | "customer">): boolean {
+  return venta.cart.length === 0 && venta.customer.nit === DEFAULT_CUSTOMER.nit;
+}
+
+const VENTA_INICIAL = crearVenta([]);
+
+/**
  * Id de línea único. La primera línea de un código usa el código (así
  * quedaba antes y lo siguen usando carritos abiertos); las siguientes, un
  * sufijo `#2`, `#3`… para que cada una se edite y se borre por separado.
@@ -51,6 +99,13 @@ export interface POSState {
   tenantCarts: Record<string, CartItem[]>;
   tenantSessions: Record<string, CashSession | null>;
   tenantCustomers: Record<string, Customer>;
+  tenantVentas: Record<string, { ventas: VentaAbierta[]; ventaActivaId: string }>;
+
+  // Ventas abiertas (pestañas). La visible también está en cart/customer/documentType.
+  ventas: VentaAbierta[];
+  ventaActivaId: string;
+  /** Venta que acaba de recibir productos movidos, para resaltar su pestaña. */
+  ultimoDestino: { ventaId: string; en: number } | null;
 
   // Carrito
   cart: CartItem[];
@@ -101,6 +156,29 @@ export interface POSState {
   actualizarPrecioDeCatalogo: (_sku: string, _precioAnterior: number, _precioNuevo: number) => void;
   clearCart: () => void;
 
+  // Ventas abiertas
+  /**
+   * Abre una venta nueva y la deja visible. Si la visible está vacía no abre
+   * otra (sería una pestaña de más); si ya hay una vacía en espera, va a esa.
+   * Devuelve la venta visible, o `null` si ya hay `MAX_VENTAS_ABIERTAS`.
+   */
+  nuevaVenta: () => string | null;
+  /** Deja visible otra venta; la que estaba queda en espera tal cual. */
+  cambiarVenta: (_ventaId: string) => void;
+  /** Quita una venta sin facturarla. Siempre queda al menos una. */
+  descartarVenta: (_ventaId: string) => void;
+  /**
+   * Pasa una línea de la venta visible a otra venta (`null` = a una venta
+   * nueva, que queda en espera). Con `cantidad` menor a la de la línea, la
+   * divide. En el destino se suma a una línea igual (mismo código, precio y
+   * descuento); si no, va como línea propia. Devuelve la venta destino.
+   */
+  moverLinea: (_lineaId: string, _destinoId: string | null, _cantidad?: number) => string | null;
+  /** Tras cobrar: la venta facturada sale de las abiertas y queda una vacía. */
+  cerrarVentaCobrada: () => void;
+  /** Vuelve a poner ventas guardadas (al recargar la caja). */
+  restaurarVentas: (_ventas: VentaAbierta[], _ventaActivaId: string) => void;
+
   // Acciones de Cliente y Documento
   setCustomer: (_customer: Customer) => void;
   resetCustomer: () => void;
@@ -133,11 +211,43 @@ export interface POSState {
   getTotals: () => CartTotals;
 }
 
-export const usePOSStore = create<POSState>((set, get) => ({
+/** Las ventas con la visible al día (su foto en `ventas` puede ser vieja). */
+export function ventasConActiva(
+  state: Pick<POSState, "ventas" | "ventaActivaId" | "cart" | "customer" | "documentType">,
+): VentaAbierta[] {
+  return state.ventas.map((v) =>
+    v.id === state.ventaActivaId
+      ? { ...v, cart: state.cart, customer: state.customer, documentType: state.documentType }
+      : v,
+  );
+}
+
+export const usePOSStore = create<POSState>((set, get) => {
+  /** Campos que dejan visible `venta` (y el espejo por negocio que ya existía). */
+  function mostrar(venta: VentaAbierta, state: POSState): Partial<POSState> {
+    return {
+      ventaActivaId: venta.id,
+      cart: venta.cart,
+      customer: venta.customer,
+      documentType: venta.documentType,
+      tenantCarts: { ...state.tenantCarts, [state.currentTenant]: venta.cart },
+      tenantCustomers: { ...state.tenantCustomers, [state.currentTenant]: venta.customer },
+      payments: [],
+      cashReceived: 0,
+      pendingDuplicate: null,
+    };
+  }
+
+  return {
   currentTenant: "motoshop",
   tenantCarts: {},
   tenantSessions: {},
   tenantCustomers: {},
+  tenantVentas: {},
+
+  ventas: [VENTA_INICIAL],
+  ventaActivaId: VENTA_INICIAL.id,
+  ultimoDestino: null,
 
   cart: [],
   customer: DEFAULT_CUSTOMER,
@@ -166,15 +276,28 @@ export const usePOSStore = create<POSState>((set, get) => ({
     const updatedCarts = { ...get().tenantCarts, [prevTenant]: currentCart };
     const updatedSessions = { ...get().tenantSessions, [prevTenant]: currentSession };
     const updatedCustomers = { ...get().tenantCustomers, [prevTenant]: currentCustomer };
+    // Cada negocio conserva sus propias ventas abiertas.
+    const updatedVentas = {
+      ...get().tenantVentas,
+      [prevTenant]: { ventas: ventasConActiva(get()), ventaActivaId: get().ventaActivaId },
+    };
+    const guardadas = updatedVentas[tenant];
+    const ventas = guardadas?.ventas.length ? guardadas.ventas : [crearVenta([])];
+    const activa = ventas.find((v) => v.id === guardadas?.ventaActivaId) ?? ventas[0]!;
 
     set({
       currentTenant: tenant,
-      tenantCarts: updatedCarts,
+      tenantCarts: { ...updatedCarts, [tenant]: activa.cart },
       tenantSessions: updatedSessions,
-      tenantCustomers: updatedCustomers,
-      cart: updatedCarts[tenant] ?? [],
+      tenantCustomers: { ...updatedCustomers, [tenant]: activa.customer },
+      tenantVentas: updatedVentas,
+      ventas,
+      ventaActivaId: activa.id,
+      ultimoDestino: null,
+      cart: activa.cart,
       session: updatedSessions[tenant] ?? null,
-      customer: updatedCustomers[tenant] ?? DEFAULT_CUSTOMER,
+      customer: activa.customer,
+      documentType: activa.documentType,
       payments: [],
       cashReceived: 0,
       isPaymentModalOpen: false,
@@ -371,6 +494,154 @@ export const usePOSStore = create<POSState>((set, get) => ({
     }));
   },
 
+  nuevaVenta: () => {
+    const state = get();
+    if (ventaVacia(state)) return state.ventaActivaId;
+    const ventas = ventasConActiva(state);
+    const enEspera = ventas.find((v) => v.id !== state.ventaActivaId && ventaVacia(v));
+    if (enEspera) {
+      set({ ventas, ...mostrar(enEspera, state) });
+      return enEspera.id;
+    }
+    if (ventas.length >= MAX_VENTAS_ABIERTAS) return null;
+    const nueva = crearVenta(ventas);
+    set({ ventas: [...ventas, nueva], ...mostrar(nueva, state) });
+    return nueva.id;
+  },
+
+  cambiarVenta: (ventaId: string) => {
+    const state = get();
+    if (ventaId === state.ventaActivaId) return;
+    // Una venta vacía que se deja atrás se conserva (p. ej. para pasarle
+    // productos al separar una cuenta); `nuevaVenta` la reutiliza, así que
+    // nunca hay más de una vacía.
+    const ventas = ventasConActiva(state);
+    const destino = ventas.find((v) => v.id === ventaId);
+    if (!destino) return;
+    set({ ventas, ...mostrar(destino, state) });
+  },
+
+  descartarVenta: (ventaId: string) => {
+    const state = get();
+    const ventas = ventasConActiva(state);
+    const indice = ventas.findIndex((v) => v.id === ventaId);
+    if (indice < 0) return;
+    const quedan = ventas.filter((v) => v.id !== ventaId);
+    if (quedan.length === 0) {
+      const nueva = crearVenta([]);
+      set({ ventas: [nueva], ...mostrar(nueva, state) });
+      return;
+    }
+    if (ventaId !== state.ventaActivaId) {
+      set({ ventas: quedan });
+      return;
+    }
+    // La de al lado (la anterior si era la última).
+    const siguiente = quedan[Math.min(indice, quedan.length - 1)]!;
+    set({ ventas: quedan, ...mostrar(siguiente, state) });
+  },
+
+  moverLinea: (lineaId: string, destinoId: string | null, cantidad?: number) => {
+    const state = get();
+    const linea = state.cart.find((item) => item.id === lineaId);
+    if (!linea) return null;
+    const pedida = cantidad === undefined ? linea.candet : Number(cantidad);
+    if (!Number.isFinite(pedida) || pedida <= 0) return null;
+    const mover = Math.min(linea.candet, pedida);
+
+    let ventas = ventasConActiva(state);
+    let destino = destinoId ? ventas.find((v) => v.id === destinoId) : undefined;
+    if (destinoId && (!destino || destinoId === state.ventaActivaId)) return null;
+    if (!destino) {
+      if (ventas.length >= MAX_VENTAS_ABIERTAS) return null;
+      destino = crearVenta(ventas);
+      ventas = [...ventas, destino];
+    }
+
+    // Origen: la línea baja su cantidad o sale de la venta. Se redondea a
+    // milésimas: las cantidades decimales (kilos, metros) no deben quedar en
+    // 0.30000000000000004.
+    const resto = Math.round((linea.candet - mover) * 1000) / 1000;
+    const origen =
+      resto > 0
+        ? state.cart.map((item) =>
+            item.id === lineaId
+              ? {
+                  ...item,
+                  ...calculateLineValues(item.valuni, resto, item.discountPct, item.vatPct, item.ipoPct),
+                }
+              : item,
+          )
+        : state.cart.filter((item) => item.id !== lineaId);
+
+    // Destino: misma condición comercial (código, precio y descuento) se suma;
+    // si no, va como línea propia (p. ej. GEIKO con otro valor).
+    const igual = destino.cart.find(
+      (item) =>
+        item.product.sku === linea.product.sku &&
+        item.valuni === linea.valuni &&
+        item.discountPct === linea.discountPct,
+    );
+    const carritoDestino = igual
+      ? destino.cart.map((item) =>
+          item.id === igual.id
+            ? {
+                ...item,
+                ...calculateLineValues(
+                  item.valuni,
+                  Math.round((item.candet + mover) * 1000) / 1000,
+                  item.discountPct,
+                  item.vatPct,
+                  item.ipoPct,
+                ),
+              }
+            : item,
+        )
+      : [
+          ...destino.cart,
+          {
+            ...linea,
+            id: nuevoIdDeLinea(linea.product.sku, destino.cart),
+            ...calculateLineValues(linea.valuni, mover, linea.discountPct, linea.vatPct, linea.ipoPct),
+          },
+        ];
+
+    const destinoFinal = destino.id;
+    ventas = ventas.map((v) =>
+      v.id === destinoFinal
+        ? { ...v, cart: carritoDestino }
+        : v.id === state.ventaActivaId
+          ? { ...v, cart: origen }
+          : v,
+    );
+    set({
+      ventas,
+      cart: origen,
+      tenantCarts: { ...state.tenantCarts, [state.currentTenant]: origen },
+      pendingDuplicate: null,
+      ultimoDestino: { ventaId: destinoFinal, en: Date.now() },
+    });
+    return destinoFinal;
+  },
+
+  cerrarVentaCobrada: () => {
+    const state = get();
+    const quedan = ventasConActiva(state).filter((v) => v.id !== state.ventaActivaId);
+    // La siguiente factura arranca limpia (Consumidor Final): el cliente de la
+    // venta anterior no debe pasar a la siguiente por descuido.
+    const vacia = quedan.find((v) => ventaVacia(v)) ?? crearVenta(quedan);
+    const ventas = quedan.includes(vacia) ? quedan : [...quedan, vacia];
+    set({ ventas, ...mostrar(vacia, state), isPaymentModalOpen: false });
+  },
+
+  restaurarVentas: (ventas: VentaAbierta[], ventaActivaId: string) => {
+    const state = get();
+    if (ventas.length === 0) return;
+    const lista = ventas.slice(0, MAX_VENTAS_ABIERTAS);
+    const activa = lista.find((v) => v.id === ventaActivaId) ?? lista[0]!;
+    set({ ventas: lista, ...mostrar(activa, state) });
+  },
+
   setCustomer: (customer: Customer) => {
     set((state) => ({
       customer,
@@ -551,4 +822,5 @@ export const usePOSStore = create<POSState>((set, get) => ({
   getTotals: () => {
     return calculateCartTotals(get().cart);
   },
-}));
+  };
+});
