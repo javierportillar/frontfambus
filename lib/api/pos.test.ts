@@ -244,6 +244,10 @@ describe("consultarVentasPOS · respaldo de la nube", () => {
 
     expect(listado.fuente).toBe("en_vivo");
     expect(listado.respaldo).toBeNull();
+    // Sin `limit`: el tope lo pone el backend (300 por día), y así una PC que
+    // aún no bajó el backend nuevo (tope 200) no rechaza la consulta.
+    const [url] = vi.mocked(apiFetch).mock.calls[0] ?? [];
+    expect(String(url)).toBe("/api/pos/sales?fecha=2026-12-12");
     expect(listado.ventas).toHaveLength(1);
   });
 

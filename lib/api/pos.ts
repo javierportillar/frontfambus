@@ -703,8 +703,12 @@ function mensajeDelBackend(cuerpo: string): string {
 }
 
 /**
- * Ventas del día con su origen: las del POS web (y anuladas) leídas en vivo de
- * la PC o, si la PC está apagada, todas las facturas del respaldo de la nube.
+ * Todas las facturas del día (POS web y SgHermes) y las anuladas: leídas en
+ * vivo de la PC o, si la PC está apagada, del respaldo de la nube.
+ *
+ * No manda `limit`: el backend trae hasta 300 por día. Mandar un tope mayor
+ * que el de un backend viejo (200) haría fallar la consulta en una PC que aún
+ * no bajó la última versión.
  */
 export async function consultarVentasPOS(fecha: string): Promise<ListadoVentasPOS> {
   const resp = await apiFetch(
