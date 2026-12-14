@@ -16,6 +16,34 @@ import {
   type SalePayload,
 } from "./types";
 
+/**
+ * Qué hacer cuando se agrega un producto que ya está en la venta:
+ * - `"merge"`: sumar a la cantidad de la línea existente (la última de ese código).
+ * - `"new"`: agregarlo como otra línea, con su propia cantidad y precio. Algunos
+ *   productos (p. ej. GEIKO en MasVital) no se venden por unidad y cada línea
+ *   lleva un valor distinto, igual que en SgHermes.
+ */
+export type AddItemMode = "merge" | "new";
+
+/** Producto que espera la respuesta del cajero: ¿sumar o línea nueva? */
+export interface PendingDuplicate {
+  product: POSProduct;
+  quantity: number;
+}
+
+/**
+ * Id de línea único. La primera línea de un código usa el código (así
+ * quedaba antes y lo siguen usando carritos abiertos); las siguientes, un
+ * sufijo `#2`, `#3`… para que cada una se edite y se borre por separado.
+ */
+function nuevoIdDeLinea(sku: string, cart: CartItem[]): string {
+  const usados = new Set(cart.map((item) => item.id));
+  if (!usados.has(sku)) return sku;
+  let n = 2;
+  while (usados.has(`${sku}#${n}`)) n += 1;
+  return `${sku}#${n}`;
+}
+
 export interface POSState {
   // Aislamiento Multi-Tenant
   currentTenant: string;
@@ -50,8 +78,17 @@ export interface POSState {
   // Notificación de escáner
   scannedNotification: { product: POSProduct; timestamp: number } | null;
 
+  // Producto repetido esperando que el cajero elija sumar o línea nueva.
+  pendingDuplicate: PendingDuplicate | null;
+
   // Acciones de Carrito
-  addItem: (_product: POSProduct, _quantity?: number) => void;
+  /**
+   * Sin `mode`, si el producto ya está en la venta no lo agrega: deja
+   * `pendingDuplicate` para que el cajero elija (ver `resolveDuplicate`).
+   */
+  addItem: (_product: POSProduct, _quantity?: number, _mode?: AddItemMode) => void;
+  /** Respuesta del cajero al producto repetido; `null` cancela. */
+  resolveDuplicate: (_mode: AddItemMode | null) => void;
   removeItem: (_itemId: string) => void;
   updateQuantity: (_itemId: string, _quantity: number) => void;
   updateDiscount: (_itemId: string, _discountPct: number) => void;
@@ -110,6 +147,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
   lastSale: null,
   isReceiptOpen: false,
   scannedNotification: null,
+  pendingDuplicate: null,
 
   setTenant: (tenant: string) => {
     const prevTenant = get().currentTenant;
@@ -135,12 +173,20 @@ export const usePOSStore = create<POSState>((set, get) => ({
       cashReceived: 0,
       isPaymentModalOpen: false,
       isSearchModalOpen: false,
+      pendingDuplicate: null,
     });
   },
 
-  addItem: (product: POSProduct, quantity = 1) => {
+  addItem: (product: POSProduct, quantity = 1, mode?: AddItemMode) => {
     const safeQty = Math.max(1, quantity);
-    const existing = get().cart.find((item) => item.product.sku === product.sku);
+    const sameSku = get().cart.filter((item) => item.product.sku === product.sku);
+
+    if (sameSku.length > 0 && !mode) {
+      set({ pendingDuplicate: { product, quantity: safeQty } });
+      return;
+    }
+
+    const existing = mode === "merge" ? sameSku[sameSku.length - 1] : undefined;
 
     if (existing) {
       const nextQty = existing.candet + safeQty;
@@ -154,9 +200,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
 
       set((state) => {
         const nextCart = state.cart.map((item) =>
-          item.product.sku === product.sku
-            ? { ...item, ...lineVals }
-            : item,
+          item.id === existing.id ? { ...item, ...lineVals } : item,
         );
         return {
           cart: nextCart,
@@ -181,7 +225,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
       );
 
       const newItem: CartItem = {
-        id: catalogProduct.sku,
+        id: nuevoIdDeLinea(catalogProduct.sku, get().cart),
         product: catalogProduct,
         ...lineVals,
       };
@@ -194,6 +238,12 @@ export const usePOSStore = create<POSState>((set, get) => ({
         };
       });
     }
+  },
+
+  resolveDuplicate: (mode: AddItemMode | null) => {
+    const pending = get().pendingDuplicate;
+    set({ pendingDuplicate: null });
+    if (pending && mode) get().addItem(pending.product, pending.quantity, mode);
   },
 
   removeItem: (itemId: string) => {
@@ -278,6 +328,7 @@ export const usePOSStore = create<POSState>((set, get) => ({
       payments: [],
       cashReceived: 0,
       isPaymentModalOpen: false,
+      pendingDuplicate: null,
     }));
   },
 

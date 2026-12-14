@@ -57,15 +57,119 @@ describe("lib/pos/store - POS Zustand Store", () => {
     expect(linea.totdet).toBe(12900);
   });
 
-  it("increments quantity if same product is added multiple times", () => {
+  it("increments quantity if same product is added with mode merge", () => {
     const store = usePOSStore.getState();
     store.addItem(mockProduct1, 1);
-    store.addItem(mockProduct1, 2);
+    store.addItem(mockProduct1, 2, "merge");
 
     const cart = usePOSStore.getState().cart;
     expect(cart.length).toBe(1);
     expect(cart[0]!.candet).toBe(3);
     expect(cart[0]!.totdet).toBe(33320 * 3);
+    expect(usePOSStore.getState().pendingDuplicate).toBeNull();
+  });
+
+  describe("producto repetido", () => {
+    it("sin modo no lo agrega: pregunta al cajero", () => {
+      const store = usePOSStore.getState();
+      store.addItem(mockProduct1, 1);
+      store.addItem(mockProduct1, 1);
+
+      const state = usePOSStore.getState();
+      expect(state.cart).toHaveLength(1);
+      expect(state.cart[0]!.candet).toBe(1);
+      expect(state.pendingDuplicate?.product.sku).toBe("MOT-001");
+      expect(state.pendingDuplicate?.quantity).toBe(1);
+    });
+
+    it("resolveDuplicate('merge') suma a la línea existente", () => {
+      const store = usePOSStore.getState();
+      store.addItem(mockProduct1, 1);
+      store.addItem(mockProduct1, 1);
+      usePOSStore.getState().resolveDuplicate("merge");
+
+      const state = usePOSStore.getState();
+      expect(state.pendingDuplicate).toBeNull();
+      expect(state.cart).toHaveLength(1);
+      expect(state.cart[0]!.candet).toBe(2);
+    });
+
+    it("resolveDuplicate('new') lo agrega como otra línea con id propio", () => {
+      const store = usePOSStore.getState();
+      store.addItem(mockProduct1, 1);
+      store.addItem(mockProduct1, 1);
+      usePOSStore.getState().resolveDuplicate("new");
+
+      const state = usePOSStore.getState();
+      expect(state.pendingDuplicate).toBeNull();
+      expect(state.cart).toHaveLength(2);
+      expect(state.cart.map((i) => i.product.sku)).toEqual(["MOT-001", "MOT-001"]);
+      expect(state.cart[0]!.id).toBe("MOT-001");
+      expect(state.cart[1]!.id).toBe("MOT-001#2");
+      expect(state.cart[1]!.candet).toBe(1);
+    });
+
+    it("resolveDuplicate(null) cancela sin tocar el carrito", () => {
+      const store = usePOSStore.getState();
+      store.addItem(mockProduct1, 1);
+      store.addItem(mockProduct1, 1);
+      usePOSStore.getState().resolveDuplicate(null);
+
+      const state = usePOSStore.getState();
+      expect(state.pendingDuplicate).toBeNull();
+      expect(state.cart).toHaveLength(1);
+      expect(state.cart[0]!.candet).toBe(1);
+    });
+
+    it("cada línea del mismo código se edita y se borra por separado (caso GEIKO)", () => {
+      const geiko = { sku: "GEIKO", name: "PRODUCTOS GEIKO", price: 1, vatPct: 0 };
+      const store = usePOSStore.getState();
+      store.addItem(geiko, 1);
+      store.addItem(geiko, 1, "new");
+      store.updateUnitPrice("GEIKO#2", 50000);
+
+      let cart = usePOSStore.getState().cart;
+      expect(cart.map((i) => i.totdet)).toEqual([1, 50000]);
+      expect(usePOSStore.getState().getTotals().total).toBe(50001);
+
+      store.updateQuantity("GEIKO", 3);
+      cart = usePOSStore.getState().cart;
+      expect(cart.map((i) => i.candet)).toEqual([3, 1]);
+
+      store.removeItem("GEIKO");
+      cart = usePOSStore.getState().cart;
+      expect(cart).toHaveLength(1);
+      expect(cart[0]!.id).toBe("GEIKO#2");
+      expect(cart[0]!.valuni).toBe(50000);
+
+      // Un id libre se reutiliza sin chocar con el que sigue en el carrito.
+      store.addItem(geiko, 1, "new");
+      expect(usePOSStore.getState().cart.map((i) => i.id)).toEqual(["GEIKO#2", "GEIKO"]);
+      store.addItem(geiko, 1, "new");
+      expect(usePOSStore.getState().cart.map((i) => i.id)).toEqual([
+        "GEIKO#2",
+        "GEIKO",
+        "GEIKO#3",
+      ]);
+    });
+
+    it("'merge' con varias líneas suma a la última", () => {
+      const store = usePOSStore.getState();
+      store.addItem(mockProduct1, 1);
+      store.addItem(mockProduct1, 1, "new");
+      store.addItem(mockProduct1, 2, "merge");
+
+      expect(usePOSStore.getState().cart.map((i) => i.candet)).toEqual([1, 3]);
+    });
+
+    it("clearCart descarta la pregunta pendiente", () => {
+      const store = usePOSStore.getState();
+      store.addItem(mockProduct1, 1);
+      store.addItem(mockProduct1, 1);
+      usePOSStore.getState().clearCart();
+
+      expect(usePOSStore.getState().pendingDuplicate).toBeNull();
+    });
   });
 
   it("updates item quantity and removes item when quantity is set to 0", () => {

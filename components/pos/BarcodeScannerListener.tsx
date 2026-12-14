@@ -99,7 +99,11 @@ export function BarcodeScannerListener({
   const handleBarcodeDetected = useCallback(
     async (barcode: string) => {
       const storeState = usePOSStore.getState();
-      if (storeState.isPaymentModalOpen || storeState.isReceiptOpen) {
+      if (
+        storeState.isPaymentModalOpen ||
+        storeState.isReceiptOpen ||
+        storeState.pendingDuplicate
+      ) {
         return;
       }
 
@@ -125,9 +129,15 @@ export function BarcodeScannerListener({
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent): void {
-      // Si el modal de pago o el recibo están abiertos, ignorar eventos para proteger el checkout
+      // Si el modal de pago o el recibo están abiertos, ignorar eventos para proteger el checkout.
+      // Igual mientras el cajero decide si un producto repetido suma o va en otra línea.
       const storeState = usePOSStore.getState();
-      if (storeState.isPaymentModalOpen || storeState.isReceiptOpen) {
+      if (
+        storeState.isPaymentModalOpen ||
+        storeState.isReceiptOpen ||
+        storeState.pendingDuplicate
+      ) {
+        bufferRef.current = [];
         return;
       }
 
