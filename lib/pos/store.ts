@@ -93,6 +93,12 @@ export interface POSState {
   updateQuantity: (_itemId: string, _quantity: number) => void;
   updateDiscount: (_itemId: string, _discountPct: number) => void;
   updateUnitPrice: (_itemId: string, _valuni: number) => void;
+  /**
+   * El precio de un producto cambió en SgHermes después de agregarlo desde la
+   * copia local del catálogo. Corrige las líneas de ese producto que siguen
+   * con el precio anterior; si el cajero ya puso otro precio, no se toca.
+   */
+  actualizarPrecioDeCatalogo: (_sku: string, _precioAnterior: number, _precioNuevo: number) => void;
   clearCart: () => void;
 
   // Acciones de Cliente y Documento
@@ -244,6 +250,39 @@ export const usePOSStore = create<POSState>((set, get) => ({
     const pending = get().pendingDuplicate;
     set({ pendingDuplicate: null });
     if (pending && mode) get().addItem(pending.product, pending.quantity, mode);
+  },
+
+  actualizarPrecioDeCatalogo: (sku: string, precioAnterior: number, precioNuevo: number) => {
+    const nuevo = Math.max(0, Number(precioNuevo) || 0);
+    set((state) => {
+      let cambio = false;
+      const nextCart = state.cart.map((item) => {
+        if (
+          item.product.sku !== sku ||
+          item.product.price !== precioAnterior ||
+          item.valuni !== precioAnterior
+        ) {
+          return item;
+        }
+        cambio = true;
+        return {
+          ...item,
+          product: { ...item.product, price: nuevo },
+          ...calculateLineValues(nuevo, item.candet, item.discountPct, item.vatPct, item.ipoPct),
+        };
+      });
+      const pendiente = state.pendingDuplicate;
+      const pendienteAlDia =
+        pendiente && pendiente.product.sku === sku
+          ? { ...pendiente, product: { ...pendiente.product, price: nuevo } }
+          : pendiente;
+      if (!cambio) return { pendingDuplicate: pendienteAlDia };
+      return {
+        cart: nextCart,
+        tenantCarts: { ...state.tenantCarts, [state.currentTenant]: nextCart },
+        pendingDuplicate: pendienteAlDia,
+      };
+    });
   },
 
   removeItem: (itemId: string) => {

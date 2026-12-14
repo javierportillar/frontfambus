@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { usePOSStore } from "@/lib/pos/store";
-import { findPOSProductByBarcode, searchPOSProducts } from "@/lib/api/pos";
-import { resolverProductoParaEnter } from "@/lib/pos/quickScan";
+import { confirmarConServidor, productoEnCatalogo, resolverEntrada } from "@/lib/pos/catalogo";
 import { playErrorTone, playSuccessBeep } from "./BarcodeScannerListener";
 
 interface CartProductSearchProps {
@@ -24,6 +23,8 @@ const PAUSA_PARA_ABRIR_MS = 180;
  * - Escribir (a velocidad humana) abre el modal con el texto y el cajero
  *   sigue escribiendo allí sin perder caracteres.
  * - Enter con un código exacto (pistola o teclado) agrega sin abrir el modal.
+ *   Si el código está en la copia local del catálogo entra al instante, sin
+ *   esperar a la PC (ver `lib/pos/catalogo.ts`).
  * - ↓ o el botón F7 abren el catálogo completo.
  */
 export function CartProductSearch({ tenant }: CartProductSearchProps): JSX.Element {
@@ -70,25 +71,27 @@ export function CartProductSearch({ tenant }: CartProductSearchProps): JSX.Eleme
       abrirModal("");
       return;
     }
+
+    // Copia local del catálogo: sin red, sin "Buscando…".
+    const instantaneo = productoEnCatalogo(tenant, consulta);
+    if (instantaneo) {
+      agregar(instantaneo);
+      confirmarConServidor(tenant, instantaneo);
+      return;
+    }
+
     if (enviandoRef.current) return;
 
     enviandoRef.current = true;
     setBuscando(true);
     try {
-      const porCodigo = await findPOSProductByBarcode(consulta, tenant);
-      if (porCodigo) {
-        agregar(porCodigo);
+      const resultado = await resolverEntrada(tenant, consulta);
+      if (resultado.tipo === "producto") {
+        agregar(resultado.producto);
         return;
       }
 
-      const remotos = await searchPOSProducts(consulta, tenant);
-      const match = resolverProductoParaEnter(consulta, remotos);
-      if (match) {
-        agregar(match);
-        return;
-      }
-
-      if (remotos.length > 0) {
+      if (resultado.tipo === "varios") {
         // Varias coincidencias: que el cajero elija en la tabla.
         abrirModal(consulta);
         return;

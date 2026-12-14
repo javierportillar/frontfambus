@@ -16,11 +16,14 @@ import { DuplicateLineDialog } from "@/components/pos/DuplicateLineDialog";
 import { PaymentModal } from "@/components/pos/PaymentModal";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
 import { PendingSalesPanel } from "@/components/pos/PendingSalesPanel";
+import { useCatalogoPOS } from "@/lib/pos/catalogo";
 import { documentoHabilitado } from "@/lib/pos/types";
 import type { PaymentEntry, SalePayload } from "@/lib/pos/types";
 
 export default function POSPage(): JSX.Element {
   const currentTenant = useAuthStore((s) => s.currentTenant) ?? "motoshop";
+  // Copia local del catálogo: la pistola agrega sin esperar a la PC.
+  useCatalogoPOS(currentTenant);
   const user = useAuthStore((s) => s.user);
   const displayName = useAuthStore((s) => s.displayName);
   const setDisplayName = useAuthStore((s) => s.setDisplayName);
