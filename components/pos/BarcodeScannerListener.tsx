@@ -141,6 +141,15 @@ export function BarcodeScannerListener({
         return;
       }
 
+      // Eligiendo o creando el cliente: ni escáner ni F7/F9 (cobrar a medias
+      // dejaría la venta con el cliente anterior). Un documento tecleado
+      // rápido tampoco es un producto.
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("#cart-customer-panel")) {
+        bufferRef.current = [];
+        return;
+      }
+
       // Atajo F7: Abrir búsqueda de productos
       if (e.key === "F7") {
         e.preventDefault();
@@ -158,7 +167,6 @@ export function BarcodeScannerListener({
       // Si el foco está dentro de un buscador POS (`data-pos-search="true"`),
       // su propio `onKeyDown` procesa Enter, agrega al carrito y limpia el
       // campo para evitar duplicados o dejar el código viejo pegado en pantalla.
-      const target = e.target as HTMLElement | null;
       if (target?.dataset?.posSearch === "true") {
         bufferRef.current = [];
         return;

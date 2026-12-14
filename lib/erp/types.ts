@@ -19,10 +19,13 @@ export type ErpMoney = number | string;
 /** Cantidad heredada (legacy varchar numérico). */
 export type ErpQty = number | string;
 
-/** Tipo de identificación: `N` = NIT (verifica dígito), `C` = cédula. */
-export type TerceroTipoNit = "N" | "C";
+/** Código DIAN del tipo de documento (`13` cédula, `31` NIT, `22` CE), como SgHermes. */
+export type TerceroTipoNit = "13" | "31" | "22";
 
-/** Persona jurídica: `S` = sí, `N` = no. */
+/**
+ * Persona jurídica: `S` = sí, `N` = no. El backend guarda `S` como `J`, que es
+ * el valor de SgHermes (se sigue mandando `S` para no romper un nodo sin actualizar).
+ */
 export type TerceroPersonaJuridica = "S" | "N";
 
 /** Bloqueo por cartera: `R` = normal, `B` = bloqueado. */

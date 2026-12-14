@@ -18,6 +18,7 @@
  */
 
 import { toDecimalString, toNumber, terceroEmailList } from "./normalize";
+import { TIPNIT_CEDULA, normalizarTipnit } from "./tiposDocumento";
 import type {
   BarcodeEntry,
   ProductCreatePayload,
@@ -76,7 +77,7 @@ export interface ProductoFormState {
 export function emptyTerceroValues(): TerceroFormValues {
   return {
     nitter: "",
-    tipnit: "N",
+    tipnit: TIPNIT_CEDULA,
     digter: "",
     perjur: "N",
     apeter: "",
@@ -101,9 +102,10 @@ export function emptyTerceroValues(): TerceroFormValues {
 export function terceroValuesFromRecord(tercero: Tercero): TerceroFormValues {
   return {
     nitter: tercero.nitter ?? "",
-    tipnit: tercero.tipnit ?? "N",
+    tipnit: normalizarTipnit(tercero.tipnit),
     digter: tercero.digter ?? "",
-    perjur: tercero.perjur ?? "N",
+    // SgHermes guarda la jurídica como "J"; el formulario la muestra como "S".
+    perjur: (tercero.perjur ?? "N").toUpperCase() === "N" ? "N" : "S",
     apeter: tercero.apeter ?? "",
     apeter2: tercero.apeter2 ?? "",
     nomter: tercero.nomter ?? "",
@@ -140,7 +142,7 @@ export function buildTerceroCreatePayload(
 ): TerceroCreatePayload {
   const payload: TerceroCreatePayload = {
     nitter: values.nitter.trim(),
-    tipnit: values.tipnit === "C" ? "C" : "N",
+    tipnit: normalizarTipnit(values.tipnit),
     dirter: values.dirter.trim(),
     telter: values.telter.trim(),
     perjur: values.perjur === "S" ? "S" : "N",

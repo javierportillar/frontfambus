@@ -95,6 +95,14 @@ describe("validateTerceroValues", () => {
     });
     expect(errors.digter).toBeUndefined();
   });
+
+  it("con códigos DIAN: el NIT (31) valida el dígito y la cédula (13) no", () => {
+    expect(validateTerceroValues({ ...TERCERO_OK, tipnit: "31", digter: "3" }).digter).toContain(
+      "esperado 8",
+    );
+    expect(validateTerceroValues({ ...TERCERO_OK, tipnit: "31", digter: "8" }).digter).toBeUndefined();
+    expect(validateTerceroValues({ ...TERCERO_OK, tipnit: "13", digter: "" }).digter).toBeUndefined();
+  });
 });
 
 describe("validateProductoValues", () => {

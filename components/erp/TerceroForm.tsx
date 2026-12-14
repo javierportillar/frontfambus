@@ -3,6 +3,8 @@
 import { useMemo } from "react";
 import { MaestroField, MaestroSelect, MaestroTextarea } from "@/components/erp/MaestroField";
 import { mergePriceLists } from "@/lib/erp/priceLists";
+import { TIPOS_DOCUMENTO, esNit } from "@/lib/erp/tiposDocumento";
+import { expectedVerificationDigit } from "@/lib/erp/validation";
 import type { TerceroFormValues } from "@/lib/erp/validation";
 
 interface TerceroFormProps {
@@ -14,10 +16,8 @@ interface TerceroFormProps {
   editing: boolean;
 }
 
-const TIPO_NIT_OPTIONS = [
-  { value: "N", label: "NIT (con dígito de verificación)" },
-  { value: "C", label: "Cédula de ciudadanía" },
-];
+// Códigos DIAN, como los guarda SgHermes en `terceros.tipnit`.
+const TIPO_NIT_OPTIONS = TIPOS_DOCUMENTO.map(({ value, label }) => ({ value, label }));
 
 const PERSONA_JURIDICA_OPTIONS = [
   { value: "N", label: "Persona natural" },
@@ -59,7 +59,12 @@ export function TerceroForm({
     key: K,
     value: TerceroFormValues[K],
   ): void {
-    onChange({ ...values, [key]: value });
+    const next = { ...values, [key]: value };
+    // En un NIT el dígito de verificación sale del número: se calcula solo.
+    if (!editing && (key === "nitter" || key === "tipnit") && esNit(next.tipnit)) {
+      next.digter = expectedVerificationDigit(next.nitter, next.tipnit) ?? "";
+    }
+    onChange(next);
   }
 
   return (
@@ -100,7 +105,11 @@ export function TerceroForm({
             inputMode="numeric"
             maxLength={2}
             disabled={editing}
-            hint="Se valida contra el NIT con el algoritmo mod 11."
+            hint={
+              esNit(values.tipnit)
+                ? "Se calcula solo a partir del NIT."
+                : "La cédula no lo necesita; déjalo vacío."
+            }
           />
         </div>
       </section>

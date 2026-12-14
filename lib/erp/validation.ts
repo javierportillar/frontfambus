@@ -11,6 +11,8 @@
  * validación del servidor.
  */
 
+import { esNit } from "./tiposDocumento";
+
 /** Pesos del cálculo de verificación (mod 11), de derecha a izquierda. */
 const DV_WEIGHTS = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71, 73];
 
@@ -41,7 +43,7 @@ export function expectedVerificationDigit(
   nitter: string,
   tipnit: string,
 ): string | null {
-  if (tipnit !== "N") return null;
+  if (!esNit(tipnit)) return null;
   const digits = nitter.replace(/\D/g, "");
   if (digits.length === 0) return null;
   return nitVerificationDigit(digits);
@@ -116,7 +118,7 @@ export function validateTerceroValues(
   const nitter = values.nitter.trim();
   if (!nitter) {
     errors.nitter = "Identificación (nitter) requerida";
-  } else if (values.tipnit === "N") {
+  } else if (esNit(values.tipnit)) {
     const expected = nitVerificationDigit(nitter);
     const supplied = values.digter.trim();
     if (supplied !== expected) {
