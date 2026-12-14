@@ -12,6 +12,7 @@ import { ProductSearchModal } from "@/components/pos/ProductSearchModal";
 import { CartItemList } from "@/components/pos/CartItemList";
 import { CartCustomerEditor } from "@/components/pos/CartCustomerEditor";
 import { CartProductSearch } from "@/components/pos/CartProductSearch";
+import { DuplicateLineDialog } from "@/components/pos/DuplicateLineDialog";
 import { PaymentModal } from "@/components/pos/PaymentModal";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
 import { PendingSalesPanel } from "@/components/pos/PendingSalesPanel";
@@ -414,6 +415,8 @@ export default function POSPage(): JSX.Element {
 
       {/* Modales Especializados */}
       <ProductSearchModal tenant={currentTenant} />
+      {/* Después de la búsqueda: al cerrarse ésta, el diálogo toma el foco. */}
+      <DuplicateLineDialog />
       <PaymentModal
         tenant={currentTenant}
         cashierName={cashierName}
