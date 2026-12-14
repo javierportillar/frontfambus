@@ -77,11 +77,12 @@ describe("Facturas del POS · respaldo de la nube", () => {
     expect(await screen.findByText("FVP4859")).toBeInTheDocument();
     const aviso = screen.getByTestId("aviso-respaldo");
     expect(aviso).toHaveTextContent("mostrando el respaldo de la nube");
-    expect(aviso).toHaveTextContent("también las hechas en SgHermes de escritorio");
+    expect(aviso).toHaveTextContent("No distingue cuáles se hicieron en el POS web");
 
     fireEvent.click(screen.getByText("FVP4859"));
     expect(await screen.findByText("Mani a granel")).toBeInTheDocument();
     expect(screen.getByText(/el respaldo no\s+trae el detalle de pagos/)).toBeInTheDocument();
+    expect(screen.queryByTestId("origen-4859")).not.toBeInTheDocument();
     // Anular necesita la PC encendida.
     expect(screen.queryByText("Anular factura en SgHermes")).not.toBeInTheDocument();
   });
@@ -114,5 +115,34 @@ describe("Facturas del POS · respaldo de la nube", () => {
       expect(screen.getByText("Anular factura en SgHermes")).toBeInTheDocument(),
     );
     expect(screen.queryByTestId("aviso-respaldo")).not.toBeInTheDocument();
+  });
+
+  it("en vivo lista también las facturas de SgHermes, con su origen", async () => {
+    vi.mocked(posApi.consultarVentasPOS).mockResolvedValue({
+      ventas: [
+        { ...VENTA, origen: "POS web", cajero: "javier", caja: "C1" },
+        { ...VENTA, numfven: "4860", documento: "FVP4860", origen: "SgHermes" },
+      ],
+      fuente: "en_vivo",
+      respaldo: null,
+    });
+
+    render(pagina());
+
+    expect(await screen.findByTestId("origen-4859")).toHaveTextContent("POS web");
+    expect(screen.getByTestId("origen-4860")).toHaveTextContent("SgHermes");
+    expect(screen.getByText(/Todas las facturas del día/)).toBeInTheDocument();
+  });
+
+  it("un día sin facturas lo dice sin hablar sólo del POS", async () => {
+    vi.mocked(posApi.consultarVentasPOS).mockResolvedValue({
+      ventas: [],
+      fuente: "en_vivo",
+      respaldo: null,
+    });
+
+    render(pagina());
+
+    expect(await screen.findByText("No hay facturas en ese día.")).toBeInTheDocument();
   });
 });

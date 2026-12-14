@@ -66,8 +66,8 @@ function AvisoRespaldo({
         {ultima
           ? `Llega hasta la última factura que la PC alcanzó a subir (${ultima}). `
           : "Tiene las facturas que la PC alcanzó a subir antes de apagarse. "}
-        Incluye todas las facturas del día, también las hechas en SgHermes de escritorio.
-        No trae el detalle de pagos ni el cajero, y para anular la PC debe estar encendida.
+        No distingue cuáles se hicieron en el POS web y no trae el detalle de pagos ni el
+        cajero; para anular, la PC debe estar encendida.
       </p>
       {respaldo.total_facturas > listadas && (
         <p>
@@ -79,12 +79,12 @@ function AvisoRespaldo({
 }
 
 /**
- * Ventas hechas por el POS web.
+ * Todas las facturas del día: las del POS web y las hechas en SgHermes.
  *
- * Se distinguen de las de SgHermes por el journal de escritura del motor: lo
- * que se factura a mano en el escritorio no deja fila ahí. Cada venta se puede
- * expandir para ver productos y pagos, y muestra si el pago fue verificado
- * contra el banco (el mismo dato que estampa la tarjeta del día).
+ * El journal de escritura del motor marca el origen (lo que se factura a mano
+ * en el escritorio no deja fila ahí). Cada venta se puede expandir para ver
+ * productos y pagos, y muestra si el pago fue verificado contra el banco (el
+ * mismo dato que estampa la tarjeta del día).
  *
  * Con la PC apagada la lista sale del respaldo de la nube (todas las facturas
  * del día que la PC alcanzó a subir), con un aviso y sin acciones que
@@ -198,7 +198,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
         <div>
           <h1 className="text-xl font-bold text-text-primary">Facturas del POS</h1>
           <p className="text-sm text-text-muted">
-            Ventas del POS y facturas anuladas en SgHermes, con productos y pagos.
+            Todas las facturas del día, del POS web y de SgHermes, con productos y pagos.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -237,14 +237,15 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
         <p className="rounded-xl border border-border bg-surface p-6 text-center text-sm text-text-muted">
           {respaldo
             ? "El respaldo de la nube no tiene facturas de ese día."
-            : "No hay ventas del POS en ese día."}
+            : "No hay facturas en ese día."}
         </p>
       ) : (
         <div className="space-y-2">
           {ventas.map((venta) => {
             const verificada = verificadas.get(`${venta.codclase}-${venta.numfven}`);
             const pagoVerificado = verificada?.estado === "verificado" ? verificada : null;
-            const expandida = abierta === venta.numfven;
+            const claveVenta = `${venta.codclase}-${venta.numfven}`;
+            const expandida = abierta === claveVenta;
             return (
               <div
                 key={`${venta.codclase}-${venta.numfven}`}
@@ -252,7 +253,7 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
               >
                 <button
                   type="button"
-                  onClick={() => setAbierta(expandida ? null : venta.numfven)}
+                  onClick={() => setAbierta(expandida ? null : claveVenta)}
                   aria-expanded={expandida}
                   className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-left transition-colors hover:bg-surface-alt"
                 >
@@ -264,6 +265,18 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
                   <span className="rounded-full bg-surface-alt px-2 py-0.5 text-[10px] font-semibold text-text-secondary">
                     {venta.formapago}
                   </span>
+                  {venta.origen && (
+                    <span
+                      data-testid={`origen-${venta.numfven}`}
+                      className={
+                        venta.origen === "POS web"
+                          ? "rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary"
+                          : "rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-text-muted"
+                      }
+                    >
+                      {venta.origen}
+                    </span>
+                  )}
                   {venta.anulada && (
                     <span className="rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-700">
                       ANULADA
