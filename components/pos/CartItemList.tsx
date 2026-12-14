@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePOSStore } from "@/lib/pos/store";
+import { MoverLineaMenu } from "./MoverLineaMenu";
+import { MIME_LINEA } from "./VentasAbiertas";
 import { formatMoneyFull } from "@/lib/format/currency";
 import type { CartItem } from "@/lib/pos/types";
 
 /** Mismas columnas para el encabezado y cada fila en pantallas anchas. */
 const COLUMNAS_XL =
-  "xl:grid-cols-[minmax(0,1.6fr)_8.75rem_5.5rem_11rem_6rem_2rem]";
+  "xl:grid-cols-[minmax(0,1.6fr)_8.75rem_5.5rem_11rem_6rem_4.25rem]";
 
 interface CartItemListProps {
   onOpenSearch?: () => void;
@@ -18,6 +20,7 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
   const updateUnitPrice = usePOSStore((s) => s.updateUnitPrice);
   const updateDiscount = usePOSStore((s) => s.updateDiscount);
   const removeItem = usePOSStore((s) => s.removeItem);
+  const filaRef = useRef<HTMLDivElement>(null);
   const unidad = item.product.unit?.trim() || "UND";
   // El precio puede llegar como texto ("12900.0") en carritos ya guardados:
   // se compara como número para no marcar cambios que no existen.
@@ -38,11 +41,34 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
 
   return (
     <div
+      ref={filaRef}
       className={`group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 rounded-xl border border-border bg-surface p-2 shadow-xs transition-colors hover:border-border-strong xl:gap-3 xl:px-3 ${COLUMNAS_XL}`}
     >
       {/* En pantallas anchas todo va en una sola línea: código, nombre, marca e IVA */}
       <div className="min-w-0 xl:flex xl:items-center xl:gap-2">
         <div className="flex min-w-0 items-center gap-2 xl:flex-1">
+          {/* Asa para arrastrar la línea a otra venta (con mouse). Con teclado
+              o pantalla táctil se usa el botón "Mover". */}
+          <span
+            draggable
+            aria-hidden="true"
+            title="Arrastrar a otra venta"
+            onDragStart={(e) => {
+              e.dataTransfer.setData(MIME_LINEA, item.id);
+              e.dataTransfer.effectAllowed = "move";
+              if (filaRef.current) e.dataTransfer.setDragImage(filaRef.current, 24, 20);
+            }}
+            className="hidden h-7 w-4 shrink-0 cursor-grab items-center justify-center rounded text-text-muted/60 hover:bg-surface-alt hover:text-text-secondary active:cursor-grabbing lg:flex"
+          >
+            <svg viewBox="0 0 10 16" fill="currentColor" className="h-3.5 w-2.5">
+              <circle cx="2.5" cy="3" r="1.3" />
+              <circle cx="7.5" cy="3" r="1.3" />
+              <circle cx="2.5" cy="8" r="1.3" />
+              <circle cx="7.5" cy="8" r="1.3" />
+              <circle cx="2.5" cy="13" r="1.3" />
+              <circle cx="7.5" cy="13" r="1.3" />
+            </svg>
+          </span>
           <span className="shrink-0 rounded bg-surface-alt px-1.5 py-0.5 font-mono text-[10px] font-bold text-text-secondary">
             {item.product.sku}
           </span>
@@ -66,10 +92,12 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
         )}
       </div>
 
+      <div className="col-start-2 row-start-1 flex items-center justify-end gap-0.5 xl:col-start-6 xl:row-start-1">
+      <MoverLineaMenu item={item} />
       <button
         type="button"
         onClick={() => removeItem(item.id)}
-        className="col-start-2 row-start-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-rose-50 hover:text-rose-600 xl:col-start-6 xl:row-start-1"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-rose-50 hover:text-rose-600"
         title="Eliminar producto del carrito"
         aria-label={`Eliminar ${item.product.name}`}
       >
@@ -77,6 +105,7 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
           <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
+      </div>
 
       <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 xl:col-start-2 xl:row-start-1 xl:flex-nowrap">
         <label htmlFor={`price-${item.id}`} className="text-[10px] font-medium text-text-muted xl:hidden">
