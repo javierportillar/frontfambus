@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState, useId } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useId } from "react";
 import { usePOSStore } from "@/lib/pos/store";
-import { searchPOSProducts, findPOSProductByBarcode } from "@/lib/api/pos";
+import { searchPOSProducts } from "@/lib/api/pos";
+import { buscarEnCatalogo, resolverEntrada, useVersionCatalogo } from "@/lib/pos/catalogo";
 import { formatMoneyFull } from "@/lib/format/currency";
 import { playErrorTone, playSuccessBeep } from "./BarcodeScannerListener";
 import { resolverProductoParaEnter } from "@/lib/pos/quickScan";
@@ -57,9 +58,21 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
   const openerRef = useRef<HTMLElement | null>(null);
 
   const [query, setQuery] = useState("");
-  const [products, setProducts] = useState<POSProduct[]>([]);
+  const [remotos, setRemotos] = useState<POSProduct[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Con la copia local del catálogo la tabla se filtra al teclear, sin red y
+  // sin pausa. Sin copia (primer arranque, PC con el backend anterior) se
+  // consulta a la PC como siempre.
+  const versionCatalogo = useVersionCatalogo(tenant);
+  const locales = useMemo(
+    () => (isSearchModalOpen ? buscarEnCatalogo(tenant, query) : null),
+    // versionCatalogo: re-filtrar cuando llega una copia nueva.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isSearchModalOpen, tenant, query, versionCatalogo],
+  );
+  const products = locales ?? remotos;
 
   // Al abrir, arrancar con lo que el cajero ya escribió en el buscador del
   // carrito. Se ajusta durante el render para que el campo nazca con ese texto.
@@ -80,16 +93,18 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
     );
   }
 
-  // Cargar catálogo / realizar búsqueda
+  // Sin copia local: buscar en la PC (con pausa de 120 ms al teclear).
+  const usarRed = isSearchModalOpen && locales === null;
   useEffect(() => {
+    if (!usarRed) return;
     let active = true;
-    setIsLoading(true);
 
     const timeout = setTimeout(async () => {
+      setIsLoading(true);
       try {
         const results = await searchPOSProducts(query, tenant);
         if (active) {
-          setProducts(results);
+          setRemotos(results);
           setSelectedIndex(0);
         }
       } finally {
@@ -101,7 +116,10 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
       active = false;
       clearTimeout(timeout);
     };
-  }, [query, tenant]);
+  }, [query, tenant, usarRed]);
+  // Una búsqueda en la PC que quedó a medias al llegar la copia local no
+  // debe dejar el "Buscando…" pegado.
+  const cargando = usarRed && isLoading;
 
   // Apertura del <dialog> nativo. En layout effect para que el campo tenga el
   // foco antes de la siguiente tecla (el cajero viene escribiendo).
@@ -193,18 +211,11 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
       return;
     }
 
-    // Si la pistola envió Enter antes de que terminara el debounce de 120 ms,
-    // consultamos al instante antes de rendirnos.
-    const porCodigo = await findPOSProductByBarcode(clean, tenant);
-    if (porCodigo) {
-      handleSelectProduct(porCodigo);
-      return;
-    }
-
-    const remotos = await searchPOSProducts(clean, tenant);
-    const matchRemoto = resolverProductoParaEnter(clean, remotos);
-    if (matchRemoto) {
-      handleSelectProduct(matchRemoto);
+    // Si la pistola envió Enter antes de que terminara la búsqueda en la PC,
+    // o es un producto que la copia local aún no tiene, preguntar el código.
+    const resultado = await resolverEntrada(tenant, clean);
+    if (resultado.tipo === "producto") {
+      handleSelectProduct(resultado.producto);
       return;
     }
 
@@ -304,7 +315,10 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
               spellCheck={false}
               data-pos-search="true"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                if (locales !== null) setSelectedIndex(0);
+              }}
               onKeyDown={handleKeyDown}
               placeholder="Escribe para buscar… (ej. Aceite, Casco, 770…)"
               className="h-11 w-full rounded-xl border border-primary/40 bg-surface pl-10 pr-20 text-sm font-medium text-text-primary shadow-sm placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 [&::-webkit-search-cancel-button]:hidden"
@@ -336,7 +350,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
 
           <div className="flex shrink-0 items-center justify-between gap-3 text-xs sm:justify-end" aria-live="polite">
             <span className="whitespace-nowrap text-text-muted">
-              {isLoading ? (
+              {cargando ? (
                 "Buscando…"
               ) : (
                 <>
@@ -352,7 +366,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
 
       {/* Resultados en tabla (estilo Hermes) */}
       <div className="relative flex-1 overflow-auto">
-        {isLoading && products.length === 0 ? (
+        {cargando && products.length === 0 ? (
           <div className="flex h-48 items-center justify-center text-sm text-text-muted">
             Buscando productos...
           </div>

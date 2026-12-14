@@ -12,6 +12,7 @@
  */
 
 import { apiFetch } from "@/lib/api/client";
+import { avisarCambioDeCatalogo } from "@/lib/pos/catalogoAviso";
 import { toErpApiError } from "./errors";
 import { generateIdempotencyKey, generateRequestId } from "./idempotency";
 import type {
@@ -161,11 +162,14 @@ export async function createProducto(
   payload: ProductCreatePayload,
   idempotencyKey: string = generateIdempotencyKey(),
 ): Promise<Producto> {
-  return erpRequest<Producto>("/productos", {
+  const creado = await erpRequest<Producto>("/productos", {
     method: "POST",
     body: payload,
     idempotencyKey,
   });
+  // El POS guarda una copia del catálogo: que la vuelva a bajar.
+  avisarCambioDeCatalogo();
+  return creado;
 }
 
 /** `PATCH /api/erp/productos/{id}` */
@@ -173,8 +177,10 @@ export async function updateProducto(
   codprod: string,
   payload: ProductUpdatePayload,
 ): Promise<Producto> {
-  return erpRequest<Producto>(
+  const editado = await erpRequest<Producto>(
     `/productos/${encodeURIComponent(codprod)}`,
     { method: "PATCH", body: payload },
   );
+  avisarCambioDeCatalogo();
+  return editado;
 }

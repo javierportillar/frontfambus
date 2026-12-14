@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { usePOSStore } from "@/lib/pos/store";
-import { findPOSProductByBarcode } from "@/lib/api/pos";
+import { confirmarConServidor, productoEnCatalogo, resolverEntrada } from "@/lib/pos/catalogo";
 import { formatMoneyFull } from "@/lib/format/currency";
 import type { POSProduct } from "@/lib/pos/types";
 
@@ -110,7 +110,14 @@ export function BarcodeScannerListener({
       const cleanCode = barcode.trim();
       if (!cleanCode) return;
 
-      const product = await findPOSProductByBarcode(cleanCode, tenant);
+      // Copia local del catálogo primero (al instante); si no está, la PC.
+      const instantaneo = productoEnCatalogo(tenant, cleanCode);
+      if (instantaneo) confirmarConServidor(tenant, instantaneo);
+      const resultado = instantaneo
+        ? null
+        : await resolverEntrada(tenant, cleanCode, { soloCodigo: true });
+      const product =
+        instantaneo ?? (resultado?.tipo === "producto" ? resultado.producto : null);
       if (product) {
         addItem(product, 1);
         playSuccessBeep();
