@@ -9,6 +9,7 @@ import {
   type HistoryYoY,
 } from "@/lib/api/hooks";
 import { formatMoneyFull } from "@/lib/format/currency";
+import { useVeMargen } from "@/lib/auth/margen";
 import { Card } from "@/components/ui/Card";
 import { Stat } from "@/components/ui/Stat";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -25,6 +26,8 @@ function mesLabel(yyyymm: string): string {
 
 export function HistoricaTab(): JSX.Element {
   const { data, isLoading } = useSalesHistoryExtended();
+  // Sin margen (ajuste por rol) se ven sólo las ventas.
+  const veMargen = useVeMargen();
 
   // V1.13: top productos vendidos en TODO el histórico
   const [productsExpanded, setProductsExpanded] = useState(false);
@@ -50,6 +53,7 @@ export function HistoricaTab(): JSX.Element {
   return (
     <div className="space-y-4">
       {/* Qué es el margen */}
+      {veMargen && (
       <div className="rounded-lg border border-border bg-surface-alt/40 px-4 py-3 text-sm">
         <span className="font-semibold text-text-primary">¿Qué es el margen?</span>{" "}
         <span className="text-text-secondary">
@@ -59,14 +63,21 @@ export function HistoricaTab(): JSX.Element {
           vendiendo con buena diferencia o demasiado barato.
         </span>
       </div>
+      )}
 
       {/* KPIs históricos */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 ${veMargen ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
         <Card>
           <Stat
             label="Mejor mes"
             value={data.mejor_mes ? formatMoneyFull(data.mejor_mes.revenue) : "—"}
-            subtitle={data.mejor_mes ? `${mesLabel(data.mejor_mes.mes)} · margen ${data.mejor_mes.margen_pct}%` : ""}
+            subtitle={
+              data.mejor_mes
+                ? veMargen
+                  ? `${mesLabel(data.mejor_mes.mes)} · margen ${data.mejor_mes.margen_pct}%`
+                  : mesLabel(data.mejor_mes.mes)
+                : ""
+            }
           />
         </Card>
         <Card>
@@ -76,29 +87,37 @@ export function HistoricaTab(): JSX.Element {
             subtitle={data.peor_mes ? mesLabel(data.peor_mes.mes) : ""}
           />
         </Card>
-        <Card><Stat label="Margen histórico" value={`${margenPromedio.toFixed(1)}%`} subtitle={formatMoneyFull(data.total_margen)} /></Card>
+        {veMargen && (
+          <Card><Stat label="Margen histórico" value={`${margenPromedio.toFixed(1)}%`} subtitle={formatMoneyFull(data.total_margen)} /></Card>
+        )}
         <Card><Stat label="Meses con datos" value={String(data.serie.length)} subtitle="histórico completo" /></Card>
       </div>
 
       {/* Ventas + margen en el tiempo */}
-      <Card header={<h2 className="font-semibold text-text-primary">Ventas y margen mensual</h2>}>
+      <Card header={<h2 className="font-semibold text-text-primary">{veMargen ? "Ventas y margen mensual" : "Ventas mensuales"}</h2>}>
         <ResponsiveContainer width="100%" height={300}>
           <ComposedChart data={serie}>
             <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
             <XAxis dataKey="mes" tick={{ fontSize: 8, angle: -55, textAnchor: "end" }} height={55} stroke="#a3a3a3" interval={0} />
             <YAxis yAxisId="l" tick={{ fontSize: 10 }} stroke="#a3a3a3" tickFormatter={(v: number) => `$${(v / 1e6).toFixed(0)}M`} />
-            <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 10 }} stroke="#15803D" tickFormatter={(v: number) => `${v}%`} domain={[0, 60]} />
+            {veMargen && (
+              <YAxis yAxisId="r" orientation="right" tick={{ fontSize: 10 }} stroke="#15803D" tickFormatter={(v: number) => `${v}%`} domain={[0, 60]} />
+            )}
             <Tooltip
               formatter={(v, name) => name === "margenPct" ? [`${Number(v)}%`, "Margen %"] : [formatMoneyFull(Number(v)), name === "revenue" ? "Ventas" : "Margen $"]}
               contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
             />
             <Legend wrapperStyle={{ fontSize: "11px" }} formatter={(v: string) => v === "revenue" ? "Ventas" : v === "margenPct" ? "Margen %" : v} />
             <Bar yAxisId="l" dataKey="revenue" fill="var(--color-primary, #C83828)" radius={[3, 3, 0, 0]} name="revenue" />
-            <Line yAxisId="r" type="monotone" dataKey="margenPct" stroke="#15803D" strokeWidth={2} dot={{ r: 2 }} name="margenPct" />
+            {veMargen && (
+              <Line yAxisId="r" type="monotone" dataKey="margenPct" stroke="#15803D" strokeWidth={2} dot={{ r: 2 }} name="margenPct" />
+            )}
           </ComposedChart>
         </ResponsiveContainer>
         <p className="mt-1 text-[0.7rem] text-text-muted">
-          Barras = ventas del mes. Línea verde = margen %. Si las ventas suben pero el margen baja, estás vendiendo más barato.
+          {veMargen
+            ? "Barras = ventas del mes. Línea verde = margen %. Si las ventas suben pero el margen baja, estás vendiendo más barato."
+            : "Barras = ventas del mes."}
         </p>
       </Card>
 

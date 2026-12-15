@@ -81,6 +81,7 @@ export default function AuthenticatedLayout({
           currentTenant: me.current_tenant || currentTenant,
           enabledFeatures: me.enabled_features,
           allowedModules: me.allowed_modules,
+          veMargen: me.ve_margen,
         });
       })
       .catch(() => {

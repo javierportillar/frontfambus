@@ -22,6 +22,7 @@ import {
   managedUserTenantError,
 } from "@/lib/admin/users";
 import { HermesSellerField } from "@/components/admin/HermesSellerField";
+import { AjustesPorRol } from "@/components/admin/AjustesPorRol";
 import { Card } from "@/components/ui/Card";
 import { Skeleton } from "@/components/ui/Skeleton";
 
@@ -731,6 +732,8 @@ export default function UsuariosAdminPage(): JSX.Element {
           </div>
         )}
       </Card>
+
+      <AjustesPorRol />
     </div>
   );
 }
