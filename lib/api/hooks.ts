@@ -599,6 +599,52 @@ export function useVendedoresSummary(period = "month") {
   );
 }
 
+/** Ventas netas de un vendedor (o del total) en un día o un mes. */
+export interface VentasCelda {
+  total_ventas: number;
+  num_facturas: number;
+}
+
+export interface VendedorVentasFila {
+  nombre_vendedor: string;
+  nit_vendedor: string | null;
+  total_ventas: number;
+  num_facturas: number;
+  porcentaje: number | null;
+  /** Clave: día `YYYY-MM-DD` o mes `YYYY-MM`. Sin clave = sin ventas. */
+  por_periodo: Record<string, VentasCelda>;
+}
+
+export interface VendedoresVentasResponse {
+  periodos: string[];
+  /** De mayor a menor venta; "(sin asignar)" siempre al final. */
+  vendedores: VendedorVentasFila[];
+  totales: VentasCelda & { por_periodo: Record<string, VentasCelda> };
+}
+
+export interface VendedoresVentasDiariasResponse extends VendedoresVentasResponse {
+  mes: string;
+}
+
+export interface VendedoresVentasMensualesResponse extends VendedoresVentasResponse {
+  desde: string;
+  hasta: string;
+}
+
+/** Ventas en $ por vendedor y por día de un mes (`YYYY-MM`). */
+export function useVendedoresVentasDiarias(mes: string, enabled = true) {
+  return useMetrics<VendedoresVentasDiariasResponse>(
+    enabled ? `/api/metrics/vendedores-ventas-diarias?mes=${mes}` : null,
+  );
+}
+
+/** Ventas en $ por vendedor y por mes, los últimos `meses` meses. */
+export function useVendedoresVentasMensuales(meses = 12, enabled = true) {
+  return useMetrics<VendedoresVentasMensualesResponse>(
+    enabled ? `/api/metrics/vendedores-ventas-mensuales?meses=${meses}` : null,
+  );
+}
+
 interface VendedorCategoriaItem {
   categoria: string;
   total: number;

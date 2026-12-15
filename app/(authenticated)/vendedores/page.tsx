@@ -11,6 +11,7 @@ import { DeltaBadge } from "@/components/ui/Badge";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { formatMoney } from "@/lib/format/currency";
+import { VentasPorVendedor } from "@/components/vendedores/VentasPorVendedor";
 
 type TabView = "month" | "historical" | "6months";
 
@@ -284,6 +285,8 @@ function VendedoresContent(): JSX.Element {
       </div>
 
       {renderTable()}
+
+      <VentasPorVendedor />
 
       {/* Modal detalle vendedor */}
       {detailNit && <VendorDetailModal nit={detailNit} period={tab} onClose={() => setDetailNit(null)} />}
