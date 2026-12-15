@@ -1,8 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, useId, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useId, useTransition } from "react";
 import { useSWRConfig } from "swr";
-import { usePOSStore } from "@/lib/pos/store";
+import {
+  MAX_VENTAS_ABIERTAS,
+  clienteDeVenta,
+  documentoDeVenta,
+  lineasDeVenta,
+  usePOSStore,
+} from "@/lib/pos/store";
+import { nombreDeVenta } from "./VentasAbiertas";
 import { BankDiagnosticoPanel } from "@/components/sales/BankDiagnosticoPanel";
 import { BANK_VERIFICATION_POLL_MS, useBankVerification } from "@/lib/api/hooks";
 import {
@@ -25,6 +32,7 @@ import {
 import { submitSale, saveCashSession, subirComprobanteFoto } from "@/lib/api/pos";
 import { formatMoneyFull } from "@/lib/format/currency";
 import {
+  calculateCartTotals,
   calculateChange,
   calculateSplitPayments,
 } from "@/lib/pos/calculations";
@@ -36,7 +44,7 @@ import {
 import { clienteParaVenta, type ClientePOS } from "@/lib/pos/clientes";
 import { SelectorCliente } from "./SelectorCliente";
 import { etiquetaTipnit } from "@/lib/erp/tiposDocumento";
-import { documentoHabilitado } from "@/lib/pos/types";
+import { DEFAULT_CUSTOMER, documentoHabilitado } from "@/lib/pos/types";
 import type { Customer, PaymentMethod, PaymentEntry, SalePayload } from "@/lib/pos/types";
 import { useToastOptional } from "@/lib/ui/Toast";
 
@@ -44,6 +52,13 @@ interface PaymentModalProps {
   tenant?: string;
   cashierName?: string;
   onSaleComplete?: (sale: SalePayload) => void;
+  /**
+   * Venta que cobra este diálogo. Con `ventaId` el cobro se puede minimizar:
+   * mientras la caja atiende otra venta queda como una tarjeta con su estado
+   * (la verificación bancaria sigue avanzando) y vuelve tal cual al abrirlo.
+   * Sin `ventaId` cobra la venta visible y sólo existe mientras está abierto.
+   */
+  ventaId?: string;
 }
 
 /** TTL del job de verificación: pasado este tiempo no se sondea más. */
@@ -136,30 +151,46 @@ export function PaymentModal({
   tenant = "motoshop",
   cashierName = "Cajero Principal",
   onSaleComplete,
+  ventaId: ventaIdFijo,
 }: PaymentModalProps): JSX.Element | null {
   const { mutate } = useSWRConfig();
   const toast = useToastOptional();
+  const ventaActivaId = usePOSStore((s) => s.ventaActivaId);
+  // Con `ventaId` este cobro es de esa venta aunque la caja muestre otra.
+  const ventaId = ventaIdFijo ?? ventaActivaId;
+  const minimizable = ventaIdFijo !== undefined;
   const isPaymentModalOpen = usePOSStore((s) => s.isPaymentModalOpen);
+  // En pantalla: el cobro abierto de la venta visible. Si no, está minimizado.
+  const visible = isPaymentModalOpen && ventaId === ventaActivaId;
+  // Un cobro con `ventaId` existe (montado) mientras está abierto.
+  const cobroAbierto = minimizable || isPaymentModalOpen;
   const closePaymentModal = usePOSStore((s) => s.closePaymentModal);
-  const cart = usePOSStore((s) => s.cart);
-  const customer = usePOSStore((s) => s.customer);
-  const setCustomer = usePOSStore((s) => s.setCustomer);
-  const resetCustomer = usePOSStore((s) => s.resetCustomer);
-  const documentType = usePOSStore((s) => s.documentType);
+  const minimizarCobro = usePOSStore((s) => s.minimizarCobro);
+  const cambiarVenta = usePOSStore((s) => s.cambiarVenta);
+  const cart = usePOSStore((s) => lineasDeVenta(s, ventaId));
+  const customer = usePOSStore((s) => clienteDeVenta(s, ventaId));
+  const numeroVenta = usePOSStore(
+    (s) => s.ventas.find((v) => v.id === ventaId)?.numero ?? null,
+  );
+  const setClienteDeVenta = usePOSStore((s) => s.setClienteDeVenta);
+  const documentType = usePOSStore((s) => documentoDeVenta(s, ventaId));
   const setDocumentType = usePOSStore((s) => s.setDocumentType);
   const session = usePOSStore((s) => s.session);
   const recordSaleInSession = usePOSStore((s) => s.recordSaleInSession);
   const setLastSale = usePOSStore((s) => s.setLastSale);
   const openReceipt = usePOSStore((s) => s.openReceipt);
   const cerrarVentaCobrada = usePOSStore((s) => s.cerrarVentaCobrada);
-  const getTotals = usePOSStore((s) => s.getTotals);
+  const bancoEnPausa = usePOSStore((s) => Boolean(s.pausaBancaria[tenant]));
+  const marcarPausaBancaria = usePOSStore((s) => s.marcarPausaBancaria);
 
   const titleId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const cashInputRef = useRef<HTMLInputElement>(null);
   const splitAmountInputRef = useRef<HTMLInputElement>(null);
 
-  const totals = getTotals();
+  const totals = useMemo(() => calculateCartTotals(cart), [cart]);
+  const nombreVenta =
+    numeroVenta !== null ? nombreDeVenta({ numero: numeroVenta, customer }) : customer.name;
 
   // Estado del pago
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>("EFECTIVO");
@@ -191,7 +222,6 @@ export function PaymentModal({
   const [bankCandidateList, setBankCandidateList] = useState<BankCandidato[] | null>(null);
   const [selectedBankCandidate, setSelectedBankCandidate] = useState<BankCandidato | null>(null);
   const [bankStartError, setBankStartError] = useState<string | null>(null);
-  const [bankCooldownBlocked, setBankCooldownBlocked] = useState(false);
   const [bankTimedOut, setBankTimedOut] = useState(false);
   const [bankConsultedOn, setBankConsultedOn] = useState<Date | null>(null);
   const [isVerifyingBank, setIsVerifyingBank] = useState(false);
@@ -235,8 +265,9 @@ export function PaymentModal({
   // Sincronizar efectivo recibido cuando se abre el modal.
   // OJO: no depende del cliente. Si dependiera, prellenar el pagador desde la
   // verificación bancaria reiniciaría el modal (y volvería a EFECTIVO).
+  // Tampoco de `visible`: minimizar y volver a abrir conserva todo el cobro.
   useEffect(() => {
-    if (isPaymentModalOpen) {
+    if (cobroAbierto) {
       setPaymentMode("UNA_FORMA");
       setCashReceived(totals.total);
       setSelectedMethod("EFECTIVO");
@@ -266,20 +297,39 @@ export function PaymentModal({
       setNewSplitAmount(totals.total);
       setNewSplitReference("");
     }
-  }, [isPaymentModalOpen, totals.total]);
+  }, [cobroAbierto, totals.total]);
 
   // Al cerrar el cobro se quita el nombre del pagador que puso el banco.
-  useEffect(() => {
-    if (isPaymentModalOpen) return;
+  // (Minimizarlo no: el pagador sigue siendo el de esa venta.)
+  const ventaIdRef = useRef(ventaId);
+  ventaIdRef.current = ventaId;
+  const restaurarClienteOriginal = useCallback((): void => {
     const previo = clienteAntesDelPagadorRef.current;
     clienteAntesDelPagadorRef.current = null;
     if (!previo) return;
-    const actual = usePOSStore.getState().customer;
-    // Si el cajero eligió otro cliente después de verificar, se respeta.
+    const state = usePOSStore.getState();
+    const actual = clienteDeVenta(state, ventaIdRef.current);
+    // Si el cajero eligió otro cliente después de verificar, se respeta. Si la
+    // venta ya se cobró no existe, y no hay nada que restaurar.
     if (actual.nit === previo.original.nit && actual.name === previo.nombrePagador) {
-      setCustomer(previo.original);
+      state.setClienteDeVenta(ventaIdRef.current, previo.original);
     }
-  }, [isPaymentModalOpen, setCustomer]);
+  }, []);
+
+  useEffect(() => {
+    if (cobroAbierto) return;
+    restaurarClienteOriginal();
+  }, [cobroAbierto, restaurarClienteOriginal]);
+
+  // Un cobro con `ventaId` se cierra desmontándose (cancelado o cobrado).
+  const minimizableRef = useRef(minimizable);
+  minimizableRef.current = minimizable;
+  useEffect(
+    () => () => {
+      if (minimizableRef.current) restaurarClienteOriginal();
+    },
+    [restaurarClienteOriginal],
+  );
 
   // ── Verificación bancaria ────────────────────────────────────────────
   const { data: bankJob, error: bankJobError } = useBankVerification(bankJobId, {
@@ -308,7 +358,9 @@ export function PaymentModal({
         );
       }
       if (!customerDirtyRef.current && candidato.pagadorNombre) {
-        const actual = usePOSStore.getState().customer;
+        // El job puede terminar con el cobro minimizado: el pagador va a la
+        // venta de este cobro, no a la que esté a la vista.
+        const actual = clienteDeVenta(usePOSStore.getState(), ventaId);
         const previo = clienteAntesDelPagadorRef.current;
         // Si se elige otro candidato, el cliente a restaurar sigue siendo el de antes
         // de la primera verificación, no el pagador anterior.
@@ -322,10 +374,10 @@ export function PaymentModal({
           original,
           nombrePagador: candidato.pagadorNombre,
         };
-        setCustomer({ ...actual, name: candidato.pagadorNombre });
+        setClienteDeVenta(ventaId, { ...actual, name: candidato.pagadorNombre });
       }
     },
-    [setCustomer],
+    [setClienteDeVenta, ventaId],
   );
 
   const bankResult = resultadoDelJob(activeBankJob);
@@ -345,16 +397,17 @@ export function PaymentModal({
       ? mensajeDeErrorDeVerificacion(activeBankJob)
       : null;
   const bankCooldownActive =
-    bankCooldownBlocked || esErrorDePausaBancaria(activeBankJob?.error);
+    bancoEnPausa || esErrorDePausaBancaria(activeBankJob?.error);
   const reviewedNote = reviewedMovementsNote(bankResult?.movimientos, bankResult?.ventana);
 
   useEffect(() => {
     if (esErrorDePausaBancaria(activeBankJob?.error)) {
       // La sesión del banco tiene enfriamiento. Mantén bloqueada otra consulta
-      // durante esta sesión de la pantalla, incluso si se cierra y reabre el modal.
-      setBankCooldownBlocked(true);
+      // durante esta sesión de la pantalla, incluso si se cierra y reabre el
+      // cobro, y también en los demás cobros abiertos del negocio.
+      marcarPausaBancaria(tenant);
     }
-  }, [activeBankJob?.error, activeBankJob?.job_id]);
+  }, [activeBankJob?.error, activeBankJob?.job_id, marcarPausaBancaria, tenant]);
 
   function clearBankTimeout(): void {
     if (bankTimeoutRef.current !== null) {
@@ -487,7 +540,7 @@ export function PaymentModal({
     appliedCandidateRef.current = null;
     try {
       // El cliente de la venta (tercero de SgHermes o Consumidor Final).
-      const clienteVenta = usePOSStore.getState().customer;
+      const clienteVenta = clienteDeVenta(usePOSStore.getState(), ventaId);
       const nitter = clienteVenta.nit.trim();
       const nombreEsperado = clienteVenta.name.trim();
 
@@ -539,7 +592,7 @@ export function PaymentModal({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (isPaymentModalOpen) {
+    if (visible) {
       if (!dialog.open) {
         dialog.showModal();
         setTimeout(() => cashInputRef.current?.focus(), 50);
@@ -549,29 +602,73 @@ export function PaymentModal({
         dialog.close();
       }
     }
-  }, [isPaymentModalOpen]);
+  }, [visible]);
 
-  // Fallback light-dismiss
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+  /** Cancela este cobro y vuelve al carrito de su venta. */
+  function cerrarCobro(): void {
+    closePaymentModal(ventaId);
+  }
 
-    function handleClickOutside(event: MouseEvent): void {
-      if (!dialog || event.target !== dialog) return;
-      const rect = dialog.getBoundingClientRect();
-      const isInside =
-        rect.top <= event.clientY &&
-        event.clientY <= rect.top + rect.height &&
-        rect.left <= event.clientX &&
-        event.clientX <= rect.left + rect.width;
-      if (!isInside) {
-        closePaymentModal();
-      }
+  /** Fallback light-dismiss: un clic en el fondo, fuera del diálogo. */
+  function handleClickFondo(event: React.MouseEvent<HTMLDialogElement>): void {
+    const dialog = event.currentTarget;
+    if (event.target !== dialog) return;
+    const rect = dialog.getBoundingClientRect();
+    const isInside =
+      rect.top <= event.clientY &&
+      event.clientY <= rect.top + rect.height &&
+      rect.left <= event.clientX &&
+      event.clientX <= rect.left + rect.width;
+    if (!isInside) {
+      cerrarCobro();
     }
+  }
 
-    dialog.addEventListener("click", handleClickOutside);
-    return () => dialog.removeEventListener("click", handleClickOutside);
-  }, [closePaymentModal]);
+  /**
+   * Deja este cobro en espera (con su verificación en curso) y pasa la caja a
+   * otra venta para seguir facturando.
+   */
+  function handleMinimizar(): void {
+    if (!minimizable || isSubmitting) return;
+    if (!minimizarCobro()) {
+      setErrorMessage(
+        `No cabe otra venta (máximo ${MAX_VENTAS_ABIERTAS} abiertas). Cobra o descarta una venta en espera.`,
+      );
+      return;
+    }
+    requestAnimationFrame(() => document.getElementById("cart-product-search")?.focus());
+  }
+
+  function handleAbrirMinimizado(): void {
+    cambiarVenta(ventaId);
+  }
+
+  // Si la verificación termina con el cobro minimizado, se avisa una vez.
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
+  const avisoFinalRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeBankJob || !esEstadoFinal(activeBankJob.estado)) return;
+    if (avisoFinalRef.current === activeBankJob.job_id) return;
+    avisoFinalRef.current = activeBankJob.job_id;
+    if (!minimizable || visibleRef.current) return;
+    const estado = activeBankJob.estado;
+    if (estado === "resuelto") {
+      toast?.addToast(
+        `${nombreVenta}: transferencia verificada. Abre su cobro para terminar la venta.`,
+        "success",
+      );
+    } else if (estado === "ambiguo") {
+      toast?.addToast(
+        `${nombreVenta}: el banco muestra varios pagos posibles. Abre su cobro y elige el correcto.`,
+        "info",
+      );
+    } else if (estado === "sin_coincidencia") {
+      toast?.addToast(`${nombreVenta}: el banco todavía no muestra ese pago.`, "info");
+    } else {
+      toast?.addToast(`${nombreVenta}: la verificación bancaria no terminó.`, "error");
+    }
+  }, [activeBankJob, minimizable, nombreVenta, toast]);
 
   const change =
     selectedMethod === "EFECTIVO"
@@ -675,13 +772,13 @@ export function PaymentModal({
   function handleSelectConsumidorFinal(): void {
     // Consumidor Final completo (sin el teléfono ni el tipo de documento del
     // cliente anterior).
-    resetCustomer();
+    setClienteDeVenta(ventaId, DEFAULT_CUSTOMER);
     setAvisoCliente(null);
     setIsEditingCustomer(false);
   }
 
   function handleSelectCliente(cliente: ClientePOS, creado: boolean): void {
-    setCustomer(clienteParaVenta(cliente));
+    setClienteDeVenta(ventaId, clienteParaVenta(cliente));
     setAvisoCliente(creado ? `Cliente ${cliente.nombre} creado en Terceros.` : null);
     setIsEditingCustomer(false);
   }
@@ -935,10 +1032,9 @@ export function PaymentModal({
 
         // Almacenar última venta y abrir recibo
         setLastSale(result.sale);
-        closePaymentModal();
-        // La venta cobrada sale de las abiertas; las que están en espera
-        // siguen ahí y la caja queda en una venta limpia.
-        cerrarVentaCobrada();
+        // La venta cobrada (y su cobro) sale de las abiertas; las que están en
+        // espera siguen ahí y la caja queda en una venta limpia.
+        cerrarVentaCobrada(ventaId);
         openReceipt();
         onSaleComplete?.(result.sale);
       } else {
@@ -958,7 +1054,88 @@ export function PaymentModal({
     }
   }
 
-  if (!isPaymentModalOpen) return null;
+  /** Qué pasa con el cobro minimizado, en una línea. */
+  function estadoMinimizado(): {
+    texto: string;
+    tono: "progreso" | "listo" | "aviso" | "error" | "espera";
+  } {
+    if (isSubmitting) return { texto: "Registrando la venta…", tono: "progreso" };
+    if (isVerifyingBank) {
+      return {
+        texto: `Verificando la transferencia · ${formatoDuracionVerificacion(bankElapsedSeconds) || "0 s"}`,
+        tono: "progreso",
+      };
+    }
+    if (resolvedCandidate) return { texto: "Transferencia verificada: lista para cobrar", tono: "listo" };
+    if (activeBankJob?.estado === "ambiguo") {
+      return { texto: "Varios pagos posibles: elige el correcto", tono: "aviso" };
+    }
+    if (activeBankJob?.estado === "sin_coincidencia") {
+      return { texto: "El banco todavía no muestra ese pago", tono: "aviso" };
+    }
+    if (bankTerminalError || bankStartError || bankTimedOut) {
+      return { texto: "La verificación no terminó: ábrelo para ver el motivo", tono: "error" };
+    }
+    const forma =
+      paymentMode === "VARIAS_FORMAS" ? "Varias formas de pago" : metodoPago(selectedMethod).etiqueta;
+    return { texto: `En espera · ${forma}`, tono: "espera" };
+  }
+
+  if (!visible) {
+    if (!minimizable) return null;
+    const estado = estadoMinimizado();
+    return (
+      <div
+        data-testid="pos-cobro-minimizado"
+        className="flex min-w-0 max-w-full items-center gap-3 rounded-2xl border border-primary/30 bg-surface py-2 pl-3 pr-2 shadow-sm"
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-5 w-5">
+            <rect x="2" y="5" width="20" height="14" rx="2" />
+            <line x1="2" y1="10" x2="22" y2="10" />
+          </svg>
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-xs font-bold text-text-primary">
+            Cobro de {nombreVenta} · <span className="tabular-nums">{formatMoneyFull(totals.total)}</span>
+          </p>
+          <p
+            role="status"
+            className={`flex items-center gap-1.5 truncate text-[11px] font-semibold ${
+              estado.tono === "listo"
+                ? "text-emerald-700"
+                : estado.tono === "aviso"
+                  ? "text-amber-800"
+                  : estado.tono === "error"
+                    ? "text-rose-700"
+                    : estado.tono === "progreso"
+                      ? "text-primary"
+                      : "text-text-muted"
+            }`}
+          >
+            {estado.tono === "progreso" && (
+              <span aria-hidden="true" className="relative flex h-2 w-2 shrink-0">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
+              </span>
+            )}
+            {estado.tono === "listo" && <span aria-hidden="true">✓</span>}
+            <span className="truncate">{estado.texto}</span>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleAbrirMinimizado}
+          className="shrink-0 rounded-xl bg-primary px-3 py-2 text-xs font-black text-primary-fg shadow-sm hover:bg-primary-dark active:scale-95"
+        >
+          Abrir cobro
+        </button>
+      </div>
+    );
+  }
 
   return (
     <dialog
@@ -967,7 +1144,15 @@ export function PaymentModal({
       className="ops-readable pos-payment-dialog fixed inset-0 z-50 m-auto flex h-[94vh] max-h-[880px] w-[96vw] max-w-none flex-col sm:w-[90vw] overflow-hidden rounded-3xl border border-border bg-surface text-text-primary shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
       onCancel={(e) => {
         e.preventDefault();
-        closePaymentModal();
+        cerrarCobro();
+      }}
+      onClick={handleClickFondo}
+      onKeyDown={(e) => {
+        // F2, igual que en la caja: otra venta; ésta queda en espera.
+        if (e.key === "F2" && minimizable) {
+          e.preventDefault();
+          handleMinimizar();
+        }
       }}
     >
       {/* Cabecera: título y total en una sola franja para dejar el alto al pago */}
@@ -984,6 +1169,9 @@ export function PaymentModal({
               Finalizar Venta y Cobro
             </h2>
             <p className="pos-payment-header-subtitle text-sm text-text-muted">
+              {minimizable && (
+                <span className="font-bold text-text-inverse">{nombreVenta} · </span>
+              )}
               {cart.length} {cart.length === 1 ? "ítem" : "ítems"} •{" "}
               {totals.itemCount % 1 === 0 ? totals.itemCount : Number(totals.itemCount.toFixed(3))}{" "}
               {totals.itemCount === 1 ? "unidad" : "unidades/peso"}
@@ -1009,16 +1197,32 @@ export function PaymentModal({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={closePaymentModal}
-            className="order-3 self-start rounded-lg p-1.5 text-text-muted hover:bg-surface-dark-alt hover:text-text-inverse sm:order-4 sm:self-center"
-            aria-label="Cerrar modal de cobro"
-          >
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-6 w-6">
-              <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
-            </svg>
-          </button>
+          <div className="order-3 flex items-center gap-1 self-start sm:order-4 sm:self-center">
+            {minimizable && (
+              <button
+                type="button"
+                onClick={handleMinimizar}
+                disabled={isSubmitting}
+                className="rounded-lg p-1.5 text-text-muted hover:bg-surface-dark-alt hover:text-text-inverse disabled:opacity-40"
+                aria-label="Minimizar el cobro (queda en espera)"
+                title="Minimizar: el cobro queda en espera y sigues con otra venta (F2)"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-6 w-6">
+                  <path d="M6 18h12" strokeLinecap="round" />
+                </svg>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={cerrarCobro}
+              className="rounded-lg p-1.5 text-text-muted hover:bg-surface-dark-alt hover:text-text-inverse"
+              aria-label="Cerrar modal de cobro"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-6 w-6">
+                <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -2360,13 +2564,30 @@ export function PaymentModal({
           </div>
         )}
         <div className="pos-payment-footer-actions flex flex-col items-center justify-between gap-3 sm:flex-row">
-          <button
-            type="button"
-            onClick={closePaymentModal}
-            className="w-full sm:w-auto rounded-xl border border-border bg-surface px-5 py-3 text-sm font-bold text-text-secondary hover:bg-surface-alt transition-colors"
-          >
-            Cancelar / Seguir vendiendo
-          </button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            <button
+              type="button"
+              onClick={cerrarCobro}
+              title="Cancela este cobro y vuelve al carrito de esta venta para cambiarla"
+              className="w-full sm:w-auto rounded-xl border border-border bg-surface px-5 py-3 text-sm font-bold text-text-secondary hover:bg-surface-alt transition-colors"
+            >
+              Volver al carrito
+            </button>
+            {minimizable && (
+              <button
+                type="button"
+                onClick={handleMinimizar}
+                disabled={isSubmitting}
+                title="El cobro queda en espera (la verificación sigue) y la caja pasa a otra venta"
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-surface px-5 py-3 text-sm font-bold text-primary hover:bg-primary/5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+              >
+                <span>Minimizar y atender otra venta</span>
+                <kbd className="hidden rounded border border-border bg-surface-alt px-1 font-mono text-[10px] text-text-muted sm:inline">
+                  F2
+                </kbd>
+              </button>
+            )}
+          </div>
 
           <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-4">
             <span

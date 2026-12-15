@@ -62,6 +62,7 @@ export function VentasAbiertas(): JSX.Element {
   const cambiarVenta = usePOSStore((s) => s.cambiarVenta);
   const descartarVenta = usePOSStore((s) => s.descartarVenta);
   const moverLinea = usePOSStore((s) => s.moverLinea);
+  const cobros = usePOSStore((s) => s.cobros);
 
   const ventas = useMemo(
     () =>
@@ -190,14 +191,18 @@ export function VentasAbiertas(): JSX.Element {
         {ventas.map((venta, indice) => {
           const activa = venta.id === ventaActivaId;
           const nombre = nombreDeVenta(venta);
-          const destinoPosible = arrastrando && !activa;
+          // A medio cobrar: abrir la pestaña vuelve a su cobro, y no recibe
+          // líneas (cambiaría el total que se está cobrando o verificando).
+          const enCobro = cobros.includes(venta.id);
+          const aceptaLineas = !activa && !enCobro;
+          const destinoPosible = arrastrando && aceptaLineas;
           const enEspera = !activa && venta.cart.length > 0;
           return (
             <div
               key={venta.id}
-              onDragOver={activa ? undefined : (e) => permitirSoltar(e, venta.id)}
+              onDragOver={aceptaLineas ? (e) => permitirSoltar(e, venta.id) : undefined}
               onDragLeave={() => setSobre((s) => (s === venta.id ? null : s))}
-              onDrop={activa ? undefined : (e) => soltarEn(e, venta.id)}
+              onDrop={aceptaLineas ? (e) => soltarEn(e, venta.id) : undefined}
               className={`group relative flex max-w-[15rem] shrink-0 items-stretch rounded-t-xl border transition-colors ${
                 activa
                   ? "border-border border-b-surface bg-surface"
@@ -218,7 +223,11 @@ export function VentasAbiertas(): JSX.Element {
                 tabIndex={activa ? 0 : -1}
                 onClick={() => irA(venta.id)}
                 onKeyDown={(e) => alTeclear(e, indice)}
-                title={`${nombre} — ${resumenDeVenta(venta)}`}
+                title={
+                  enCobro && !activa
+                    ? `${nombre} — cobro en espera: ábrela para terminar de cobrar`
+                    : `${nombre} — ${resumenDeVenta(venta)}`
+                }
                 className="min-w-0 py-1.5 pl-3 pr-1 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
               >
                 <span
@@ -227,13 +236,22 @@ export function VentasAbiertas(): JSX.Element {
                   }`}
                 >
                   {enEspera && (
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" aria-hidden="true" />
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${enCobro ? "bg-primary" : "bg-amber-500"}`}
+                      aria-hidden="true"
+                    />
                   )}
                   <span className="truncate">{nombre}</span>
-                  {enEspera && <span className="sr-only">(en espera)</span>}
+                  {enEspera && (
+                    <span className="sr-only">{enCobro ? "(cobro en espera)" : "(en espera)"}</span>
+                  )}
                 </span>
                 <span className="block truncate text-[11px] tabular-nums text-text-muted">
-                  {destinoPosible ? "Soltar aquí" : resumenDeVenta(venta)}
+                  {destinoPosible
+                    ? "Soltar aquí"
+                    : enCobro && !activa
+                      ? `En cobro · ${resumenDeVenta(venta)}`
+                      : resumenDeVenta(venta)}
                 </span>
               </button>
               {!soloUnaVacia && (
@@ -286,6 +304,7 @@ export function VentasAbiertas(): JSX.Element {
           <p id="pos-descartar-titulo" className="text-xs font-semibold text-rose-800">
             ¿Descartar {nombreDeVenta(ventaPorDescartar)} ({resumenDeVenta(ventaPorDescartar)})? No
             se factura y los productos salen de la caja.
+            {cobros.includes(ventaPorDescartar.id) && " Su cobro en espera también se cancela."}
           </p>
           <div className="flex gap-2">
             <button

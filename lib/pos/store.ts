@@ -116,7 +116,19 @@ export interface POSState {
   session: CashSession | null;
 
   // Estado del flujo de pago
+  /** El cobro de la venta visible está en pantalla. */
   isPaymentModalOpen: boolean;
+  /**
+   * Ventas con un cobro abierto, la visible incluida. Un cobro minimizado
+   * sigue vivo (su verificación bancaria avanza) mientras la caja atiende
+   * otra venta; al volver a esa venta su cobro reaparece tal cual quedó.
+   */
+  cobros: string[];
+  /**
+   * Bancolombia pidió esperar (o el nodo pausó los accesos): no se hacen más
+   * consultas al banco desde la caja de ese negocio, en ningún cobro.
+   */
+  pausaBancaria: Record<string, boolean>;
   payments: PaymentEntry[];
   cashReceived: number;
 
@@ -174,13 +186,18 @@ export interface POSState {
    * descuento); si no, va como línea propia. Devuelve la venta destino.
    */
   moverLinea: (_lineaId: string, _destinoId: string | null, _cantidad?: number) => string | null;
-  /** Tras cobrar: la venta facturada sale de las abiertas y queda una vacía. */
-  cerrarVentaCobrada: () => void;
+  /**
+   * Tras cobrar: la venta facturada (la visible, si no se dice otra) sale de
+   * las abiertas. Si era la visible, la caja queda en una venta vacía.
+   */
+  cerrarVentaCobrada: (_ventaId?: string) => void;
   /** Vuelve a poner ventas guardadas (al recargar la caja). */
   restaurarVentas: (_ventas: VentaAbierta[], _ventaActivaId: string) => void;
 
   // Acciones de Cliente y Documento
   setCustomer: (_customer: Customer) => void;
+  /** El cliente de una venta dada, esté a la vista o en espera. */
+  setClienteDeVenta: (_ventaId: string, _customer: Customer) => void;
   resetCustomer: () => void;
   setDocumentType: (_docType: DocumentType) => void;
 
@@ -190,8 +207,17 @@ export interface POSState {
   recordSaleInSession: (_total: number, _isCash: boolean) => void;
 
   // Acciones de Pagos
+  /** Abre (o vuelve a mostrar) el cobro de la venta visible. */
   openPaymentModal: () => void;
-  closePaymentModal: () => void;
+  /** Cancela el cobro de una venta (la visible, si no se dice otra). */
+  closePaymentModal: (_ventaId?: string) => void;
+  /**
+   * Minimiza el cobro visible: queda en espera, con su verificación en curso,
+   * y la caja pasa a otra venta (una vacía o nueva). Devuelve la venta que
+   * queda visible, o `null` si no hay cobro visible o no cabe otra venta.
+   */
+  minimizarCobro: () => string | null;
+  marcarPausaBancaria: (_tenant: string) => void;
   setCashReceived: (_amount: number) => void;
   addPayment: (_method: PaymentMethod, _amount: number, _reference?: string) => void;
   removePayment: (_paymentId: string) => void;
@@ -222,9 +248,38 @@ export function ventasConActiva(
   );
 }
 
+type VistaDeVentas = Pick<POSState, "ventas" | "ventaActivaId" | "cart" | "customer" | "documentType">;
+
+/** Referencia fija: un selector que devuelve un `[]` nuevo re-renderiza sin fin. */
+const SIN_LINEAS: CartItem[] = [];
+
+/** Las líneas de una venta, esté a la vista (al día) o en espera. */
+export function lineasDeVenta(state: VistaDeVentas, ventaId: string): CartItem[] {
+  if (ventaId === state.ventaActivaId) return state.cart;
+  return state.ventas.find((v) => v.id === ventaId)?.cart ?? SIN_LINEAS;
+}
+
+export function clienteDeVenta(state: VistaDeVentas, ventaId: string): Customer {
+  if (ventaId === state.ventaActivaId) return state.customer;
+  return state.ventas.find((v) => v.id === ventaId)?.customer ?? DEFAULT_CUSTOMER;
+}
+
+export function documentoDeVenta(state: VistaDeVentas, ventaId: string): DocumentType {
+  if (ventaId === state.ventaActivaId) return state.documentType;
+  return state.ventas.find((v) => v.id === ventaId)?.documentType ?? DOCUMENTO_POR_DEFECTO;
+}
+
 export const usePOSStore = create<POSState>((set, get) => {
-  /** Campos que dejan visible `venta` (y el espejo por negocio que ya existía). */
-  function mostrar(venta: VentaAbierta, state: POSState): Partial<POSState> {
+  /**
+   * Campos que dejan visible `venta` (y el espejo por negocio que ya existía).
+   * Si la venta tiene un cobro abierto, su cobro vuelve a la pantalla: una
+   * venta a medio cobrar no se edita por debajo del cobro.
+   */
+  function mostrar(
+    venta: VentaAbierta,
+    state: POSState,
+    cobros: readonly string[] = state.cobros,
+  ): Partial<POSState> {
     return {
       ventaActivaId: venta.id,
       cart: venta.cart,
@@ -235,7 +290,15 @@ export const usePOSStore = create<POSState>((set, get) => {
       payments: [],
       cashReceived: 0,
       pendingDuplicate: null,
+      isPaymentModalOpen: cobros.includes(venta.id),
     };
+  }
+
+  /** Los cobros sin el de `ventaId` (o los mismos, si no tenía). */
+  function cobrosSin(ventaId: string, state: POSState): string[] {
+    return state.cobros.includes(ventaId)
+      ? state.cobros.filter((id) => id !== ventaId)
+      : state.cobros;
   }
 
   return {
@@ -255,6 +318,8 @@ export const usePOSStore = create<POSState>((set, get) => {
   session: null,
 
   isPaymentModalOpen: false,
+  cobros: [],
+  pausaBancaria: {},
   payments: [],
   cashReceived: 0,
 
@@ -301,6 +366,8 @@ export const usePOSStore = create<POSState>((set, get) => {
       payments: [],
       cashReceived: 0,
       isPaymentModalOpen: false,
+      // Los cobros abiertos son de la caja del negocio que se deja.
+      cobros: [],
       isSearchModalOpen: false,
       pendingDuplicate: null,
     });
@@ -490,6 +557,7 @@ export const usePOSStore = create<POSState>((set, get) => {
       payments: [],
       cashReceived: 0,
       isPaymentModalOpen: false,
+      cobros: cobrosSin(state.ventaActivaId, state),
       pendingDuplicate: null,
     }));
   },
@@ -527,18 +595,20 @@ export const usePOSStore = create<POSState>((set, get) => {
     const indice = ventas.findIndex((v) => v.id === ventaId);
     if (indice < 0) return;
     const quedan = ventas.filter((v) => v.id !== ventaId);
+    // Su cobro, si lo tenía, se cancela con ella.
+    const cobros = cobrosSin(ventaId, state);
     if (quedan.length === 0) {
       const nueva = crearVenta([]);
-      set({ ventas: [nueva], ...mostrar(nueva, state) });
+      set({ ventas: [nueva], cobros, ...mostrar(nueva, state, cobros) });
       return;
     }
     if (ventaId !== state.ventaActivaId) {
-      set({ ventas: quedan });
+      set({ ventas: quedan, cobros });
       return;
     }
     // La de al lado (la anterior si era la última).
     const siguiente = quedan[Math.min(indice, quedan.length - 1)]!;
-    set({ ventas: quedan, ...mostrar(siguiente, state) });
+    set({ ventas: quedan, cobros, ...mostrar(siguiente, state, cobros) });
   },
 
   moverLinea: (lineaId: string, destinoId: string | null, cantidad?: number) => {
@@ -552,6 +622,8 @@ export const usePOSStore = create<POSState>((set, get) => {
     let ventas = ventasConActiva(state);
     let destino = destinoId ? ventas.find((v) => v.id === destinoId) : undefined;
     if (destinoId && (!destino || destinoId === state.ventaActivaId)) return null;
+    // A una venta a medio cobrar no se le cambia el total por debajo del cobro.
+    if (destinoId && state.cobros.includes(destinoId)) return null;
     if (!destino) {
       if (ventas.length >= MAX_VENTAS_ABIERTAS) return null;
       destino = crearVenta(ventas);
@@ -624,14 +696,21 @@ export const usePOSStore = create<POSState>((set, get) => {
     return destinoFinal;
   },
 
-  cerrarVentaCobrada: () => {
+  cerrarVentaCobrada: (ventaId?: string) => {
     const state = get();
-    const quedan = ventasConActiva(state).filter((v) => v.id !== state.ventaActivaId);
+    const cobrada = typeof ventaId === "string" ? ventaId : state.ventaActivaId;
+    const quedan = ventasConActiva(state).filter((v) => v.id !== cobrada);
+    const cobros = cobrosSin(cobrada, state);
+    if (cobrada !== state.ventaActivaId) {
+      // Se cobró una venta que no está a la vista: la caja sigue donde estaba.
+      set({ ventas: quedan, cobros });
+      return;
+    }
     // La siguiente factura arranca limpia (Consumidor Final): el cliente de la
     // venta anterior no debe pasar a la siguiente por descuido.
     const vacia = quedan.find((v) => ventaVacia(v)) ?? crearVenta(quedan);
     const ventas = quedan.includes(vacia) ? quedan : [...quedan, vacia];
-    set({ ventas, ...mostrar(vacia, state), isPaymentModalOpen: false });
+    set({ ventas, cobros, ...mostrar(vacia, state, cobros) });
   },
 
   restaurarVentas: (ventas: VentaAbierta[], ventaActivaId: string) => {
@@ -647,6 +726,17 @@ export const usePOSStore = create<POSState>((set, get) => {
       customer,
       tenantCustomers: { ...state.tenantCustomers, [state.currentTenant]: customer },
     }));
+  },
+
+  setClienteDeVenta: (ventaId: string, customer: Customer) => {
+    const state = get();
+    if (ventaId === state.ventaActivaId) {
+      state.setCustomer(customer);
+      return;
+    }
+    // Un cobro minimizado puede poner el pagador que encontró el banco.
+    if (!state.ventas.some((v) => v.id === ventaId)) return;
+    set({ ventas: state.ventas.map((v) => (v.id === ventaId ? { ...v, customer } : v)) });
   },
 
   resetCustomer: () => {
@@ -742,16 +832,48 @@ export const usePOSStore = create<POSState>((set, get) => {
   },
 
   openPaymentModal: () => {
-    const totals = get().getTotals();
+    const state = get();
+    const totals = state.getTotals();
     // Inicia efectivo recibido sugerido igual al total
     set({
       isPaymentModalOpen: true,
       cashReceived: totals.total,
+      cobros: state.cobros.includes(state.ventaActivaId)
+        ? state.cobros
+        : [...state.cobros, state.ventaActivaId],
     });
   },
 
-  closePaymentModal: () => {
-    set({ isPaymentModalOpen: false });
+  closePaymentModal: (ventaId?: string) => {
+    const state = get();
+    // Se usa también como `onClick`: en ese caso llega el evento, no un id.
+    const cerrada = typeof ventaId === "string" ? ventaId : state.ventaActivaId;
+    set({
+      cobros: cobrosSin(cerrada, state),
+      ...(cerrada === state.ventaActivaId ? { isPaymentModalOpen: false } : {}),
+    });
+  },
+
+  minimizarCobro: () => {
+    const state = get();
+    const desde = state.ventaActivaId;
+    if (!state.isPaymentModalOpen || !state.cobros.includes(desde)) return null;
+    // Una venta vacía en espera o una nueva (mostrarla oculta el cobro).
+    const nueva = state.nuevaVenta();
+    if (nueva && nueva !== desde) return nueva;
+    // Caja llena: a una venta en espera que no se esté cobrando.
+    const otra = ventasConActiva(state).find(
+      (v) => v.id !== desde && !state.cobros.includes(v.id),
+    );
+    if (!otra) return null;
+    get().cambiarVenta(otra.id);
+    return otra.id;
+  },
+
+  marcarPausaBancaria: (tenant: string) => {
+    const state = get();
+    if (state.pausaBancaria[tenant]) return;
+    set({ pausaBancaria: { ...state.pausaBancaria, [tenant]: true } });
   },
 
   setCashReceived: (amount: number) => {

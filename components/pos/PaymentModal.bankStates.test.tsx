@@ -121,6 +121,8 @@ beforeEach(() => {
   } as Awaited<ReturnType<typeof submitSale>>);
   usePOSStore.setState({
     isPaymentModalOpen: false,
+    cobros: [],
+    pausaBancaria: {},
     cart: [],
     customer: {
       id: "CF-222222222",

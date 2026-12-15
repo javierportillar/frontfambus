@@ -226,3 +226,124 @@ describe("ventas en espera guardadas en el navegador", () => {
     expect(pos().cart).toEqual([]);
   });
 });
+
+describe("cobros minimizados", () => {
+  beforeEach(() => {
+    pos().setTenant("motoshop");
+    reiniciar();
+  });
+
+  it("minimizar deja el cobro abierto y la caja pasa a otra venta; volver a ella lo reabre", () => {
+    pos().addItem(GEIKO, 1);
+    const enCobro = pos().ventaActivaId;
+    pos().openPaymentModal();
+    expect(pos().cobros).toEqual([enCobro]);
+
+    const otra = pos().minimizarCobro();
+
+    expect(otra).not.toBeNull();
+    expect(otra).not.toBe(enCobro);
+    expect(pos().ventaActivaId).toBe(otra);
+    expect(pos().isPaymentModalOpen).toBe(false);
+    expect(pos().cart).toEqual([]);
+    // El cobro sigue abierto, con su venta intacta.
+    expect(pos().cobros).toEqual([enCobro]);
+    expect(todas().find((v) => v.id === enCobro)?.cart).toHaveLength(1);
+
+    // La caja factura otra venta mientras tanto.
+    pos().addItem(ACEITE, 1);
+    pos().openPaymentModal();
+    expect(pos().cobros).toEqual([enCobro, otra]);
+    pos().cerrarVentaCobrada(otra!);
+    expect(pos().cobros).toEqual([enCobro]);
+    expect(pos().isPaymentModalOpen).toBe(false);
+
+    // Ir a la venta en cobro vuelve a poner su cobro en pantalla.
+    pos().cambiarVenta(enCobro);
+    expect(pos().isPaymentModalOpen).toBe(true);
+    expect(pos().cart.map((i) => i.product.sku)).toEqual(["G01"]);
+  });
+
+  it("sin cobro visible no minimiza nada", () => {
+    pos().addItem(GEIKO, 1);
+    expect(pos().minimizarCobro()).toBeNull();
+    expect(pos().cart).toHaveLength(1);
+  });
+
+  it("con la caja llena minimiza hacia una venta en espera que no se esté cobrando", () => {
+    pos().addItem(GEIKO, 1);
+    const primera = pos().ventaActivaId;
+    for (let i = 1; i < MAX_VENTAS_ABIERTAS; i += 1) {
+      pos().nuevaVenta();
+      pos().addItem(ACEITE, 1);
+    }
+    expect(todas()).toHaveLength(MAX_VENTAS_ABIERTAS);
+    pos().cambiarVenta(primera);
+    pos().openPaymentModal();
+
+    const destino = pos().minimizarCobro();
+
+    expect(destino).not.toBeNull();
+    expect(destino).not.toBe(primera);
+    expect(pos().cobros).toEqual([primera]);
+    expect(todas()).toHaveLength(MAX_VENTAS_ABIERTAS);
+  });
+
+  it("una venta a medio cobrar no recibe líneas movidas", () => {
+    pos().addItem(GEIKO, 1);
+    const enCobro = pos().ventaActivaId;
+    pos().openPaymentModal();
+    pos().minimizarCobro();
+    pos().addItem(ACEITE, 1);
+
+    expect(pos().moverLinea("A02", enCobro)).toBeNull();
+    expect(pos().cart.map((i) => i.product.sku)).toEqual(["A02"]);
+    expect(todas().find((v) => v.id === enCobro)?.cart.map((i) => i.product.sku)).toEqual(["G01"]);
+  });
+
+  it("cobrar una venta que no está a la vista no cambia la venta visible", () => {
+    pos().addItem(GEIKO, 1);
+    const enCobro = pos().ventaActivaId;
+    pos().openPaymentModal();
+    pos().minimizarCobro();
+    pos().addItem(ACEITE, 2);
+    const visible = pos().ventaActivaId;
+
+    pos().cerrarVentaCobrada(enCobro);
+
+    expect(pos().ventaActivaId).toBe(visible);
+    expect(pos().cart.map((i) => i.product.sku)).toEqual(["A02"]);
+    expect(todas().map((v) => v.id)).not.toContain(enCobro);
+    expect(pos().cobros).toEqual([]);
+  });
+
+  it("el cliente de una venta en espera se cambia sin tocar la visible", () => {
+    pos().addItem(GEIKO, 1);
+    const enCobro = pos().ventaActivaId;
+    pos().openPaymentModal();
+    pos().minimizarCobro();
+
+    pos().setClienteDeVenta(enCobro, LIZETH);
+
+    expect(pos().customer.nit).toBe(DEFAULT_CUSTOMER.nit);
+    expect(todas().find((v) => v.id === enCobro)?.customer.nit).toBe(LIZETH.nit);
+  });
+
+  it("descartar una venta cancela su cobro; cambiar de negocio cierra los cobros", () => {
+    pos().addItem(GEIKO, 1);
+    const enCobro = pos().ventaActivaId;
+    pos().openPaymentModal();
+    pos().minimizarCobro();
+
+    pos().descartarVenta(enCobro);
+    expect(pos().cobros).toEqual([]);
+
+    pos().addItem(ACEITE, 1);
+    pos().openPaymentModal();
+    pos().minimizarCobro();
+    expect(pos().cobros).toHaveLength(1);
+    pos().setTenant("masvital");
+    expect(pos().cobros).toEqual([]);
+    expect(pos().isPaymentModalOpen).toBe(false);
+  });
+});

@@ -22,6 +22,7 @@ export function MoverLineaMenu({ item }: { item: CartItem }): JSX.Element {
   const customer = usePOSStore((s) => s.customer);
   const documentType = usePOSStore((s) => s.documentType);
   const moverLinea = usePOSStore((s) => s.moverLinea);
+  const cobros = usePOSStore((s) => s.cobros);
 
   const [abierto, setAbierto] = useState(false);
   const [cantidadTexto, setCantidadTexto] = useState(String(item.candet));
@@ -33,14 +34,16 @@ export function MoverLineaMenu({ item }: { item: CartItem }): JSX.Element {
   const panelId = useId();
   const cantidadId = useId();
 
-  const otras = useMemo(
-    () =>
-      ventasConActiva({ ventas: ventasGuardadas, ventaActivaId, cart, customer, documentType }).filter(
-        (v) => v.id !== ventaActivaId,
-      ),
+  const todas = useMemo(
+    () => ventasConActiva({ ventas: ventasGuardadas, ventaActivaId, cart, customer, documentType }),
     [ventasGuardadas, ventaActivaId, cart, customer, documentType],
   );
-  const lleno = otras.length + 1 >= MAX_VENTAS_ABIERTAS;
+  // Una venta a medio cobrar no recibe líneas: cambiaría el total del cobro.
+  const otras = useMemo(
+    () => todas.filter((v) => v.id !== ventaActivaId && !cobros.includes(v.id)),
+    [todas, ventaActivaId, cobros],
+  );
+  const lleno = todas.length >= MAX_VENTAS_ABIERTAS;
   const unidad = item.product.unit?.trim() || "UND";
   const cantidad = Number(cantidadTexto.replace(",", "."));
   const cantidadValida = Number.isFinite(cantidad) && cantidad > 0 && cantidad <= item.candet;
