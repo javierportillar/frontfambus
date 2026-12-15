@@ -40,6 +40,13 @@ export default function POSPage(): JSX.Element {
   // Ventas en espera: se recuperan al recargar (después de fijar el negocio).
   useVentasGuardadas(currentTenant);
   const ventaActivaId = usePOSStore((s) => s.ventaActivaId);
+  // Un cobro por venta: el de la venta visible en pantalla, los demás
+  // minimizados (su verificación bancaria sigue mientras se atiende otra).
+  const cobros = usePOSStore((s) => s.cobros);
+  const isPaymentModalOpen = usePOSStore((s) => s.isPaymentModalOpen);
+  const hayCobrosMinimizados = cobros.some(
+    (id) => !(isPaymentModalOpen && id === ventaActivaId),
+  );
 
   // Al abrir el POS, refrescar el nombre visible desde el perfil autenticado.
   // Esto corrige sesiones persistidas que aún conservaban el usuario de login.
@@ -306,6 +313,27 @@ export default function POSPage(): JSX.Element {
             </p>
           </div>
 
+          {/* Cobros abiertos. El de la venta visible es el diálogo de cobro;
+              los minimizados quedan aquí como tarjetas con su estado. */}
+          <div
+            role={hayCobrosMinimizados ? "region" : undefined}
+            aria-label={hayCobrosMinimizados ? "Cobros en espera" : undefined}
+            className={hayCobrosMinimizados ? "mb-3 flex flex-wrap gap-2" : "contents"}
+          >
+            {cobros.map((id) => (
+              <PaymentModal
+                key={id}
+                ventaId={id}
+                tenant={currentTenant}
+                cashierName={cashierName}
+                onSaleComplete={() => {
+                  // Cerrar la previsualización (si quedó abierta) al completar la venta.
+                  setPreviewSale(null);
+                }}
+              />
+            ))}
+          </div>
+
           {/* Cliente + buscador de productos en una sola fila (apilados en móvil) */}
           <div className="mb-3 border-b border-border pb-4">
             <CartCustomerEditor>
@@ -428,14 +456,6 @@ export default function POSPage(): JSX.Element {
       <ProductSearchModal tenant={currentTenant} />
       {/* Después de la búsqueda: al cerrarse ésta, el diálogo toma el foco. */}
       <DuplicateLineDialog />
-      <PaymentModal
-        tenant={currentTenant}
-        cashierName={cashierName}
-        onSaleComplete={() => {
-          // Cerrar la previsualización (si quedó abierta) al completar la venta.
-          setPreviewSale(null);
-        }}
-      />
       {isReceiptOpen && lastSale && (
         <ReceiptPrint
           sale={lastSale}

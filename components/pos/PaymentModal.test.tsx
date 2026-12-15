@@ -158,6 +158,8 @@ beforeEach(() => {
 
   usePOSStore.setState({
     isPaymentModalOpen: false,
+    cobros: [],
+    pausaBancaria: {},
     cart: [],
     customer: {
       id: "CF-222222222",
@@ -379,7 +381,7 @@ describe("PaymentModal · verificación bancaria", () => {
       expect(usePOSStore.getState().customer.name).toBe("CRISTOPHER BENAMIDES P");
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Cancelar \/ Seguir vendiendo/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Volver al carrito/ }));
 
     await waitFor(() => {
       expect(usePOSStore.getState().customer.name).toBe("Consumidor Final");
@@ -406,7 +408,7 @@ describe("PaymentModal · verificación bancaria", () => {
       expect(screen.getByTestId("bank-verification-confirmation")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Cancelar \/ Seguir vendiendo/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Volver al carrito/ }));
 
     await waitFor(() => {
       expect(usePOSStore.getState().isPaymentModalOpen).toBe(false);
