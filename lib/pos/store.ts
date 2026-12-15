@@ -193,6 +193,16 @@ export interface POSState {
   cerrarVentaCobrada: (_ventaId?: string) => void;
   /** Vuelve a poner ventas guardadas (al recargar la caja). */
   restaurarVentas: (_ventas: VentaAbierta[], _ventaActivaId: string) => void;
+  /**
+   * Quita ventas que otra persona se llevó a su caja. Devuelve las que quitó
+   * (para avisar); siempre queda al menos una venta.
+   */
+  quitarVentas: (_ids: readonly string[]) => VentaAbierta[];
+  /**
+   * Pone en esta caja una venta traída de otra y la deja visible, con el menor
+   * número libre. `false` si no hay espacio (ver `puedeTraerVenta`).
+   */
+  agregarVentaTraida: (_venta: VentaAbierta) => boolean;
 
   // Acciones de Cliente y Documento
   setCustomer: (_customer: Customer) => void;
@@ -235,6 +245,17 @@ export interface POSState {
 
   // Helpers computados
   getTotals: () => CartTotals;
+}
+
+/**
+ * ¿Cabe una venta más? Una venta vacía en espera (o la visible vacía) se
+ * reutiliza, así que no cuenta.
+ */
+export function puedeTraerVenta(
+  state: Pick<POSState, "ventas" | "ventaActivaId" | "cart" | "customer" | "documentType">,
+): boolean {
+  const ventas = ventasConActiva(state);
+  return ventas.length < MAX_VENTAS_ABIERTAS || ventas.some((v) => ventaVacia(v));
 }
 
 /** Las ventas con la visible al día (su foto en `ventas` puede ser vieja). */
@@ -719,6 +740,46 @@ export const usePOSStore = create<POSState>((set, get) => {
     const lista = ventas.slice(0, MAX_VENTAS_ABIERTAS);
     const activa = lista.find((v) => v.id === ventaActivaId) ?? lista[0]!;
     set({ ventas: lista, ...mostrar(activa, state) });
+  },
+
+  quitarVentas: (ids: readonly string[]) => {
+    const state = get();
+    const ventas = ventasConActiva(state);
+    const quitar = new Set(ids);
+    const quitadas = ventas.filter((v) => quitar.has(v.id));
+    if (quitadas.length === 0) return [];
+    const quedan = ventas.filter((v) => !quitar.has(v.id));
+    // El cobro de una venta que se llevaron ya no tiene qué cobrar.
+    const cobros = state.cobros.filter((id) => !quitar.has(id));
+    if (quedan.length === 0) {
+      const nueva = crearVenta([]);
+      set({ ventas: [nueva], cobros, ...mostrar(nueva, state, cobros) });
+      return quitadas;
+    }
+    if (!quitar.has(state.ventaActivaId)) {
+      set({ ventas: quedan, cobros });
+      return quitadas;
+    }
+    // La visible se fue: queda a la vista la primera de las que siguen.
+    set({ ventas: quedan, cobros, ...mostrar(quedan[0]!, state, cobros) });
+    return quitadas;
+  },
+
+  agregarVentaTraida: (venta: VentaAbierta) => {
+    const state = get();
+    const ventas = ventasConActiva(state);
+    const existente = ventas.find((v) => v.id === venta.id);
+    if (existente) {
+      set({ ventas, ...mostrar(existente, state) });
+      return true;
+    }
+    // Una vacía (en espera o visible) cede su lugar a la venta traída.
+    const vacia = ventas.find((v) => ventaVacia(v) && !state.cobros.includes(v.id));
+    const base = vacia ? ventas.filter((v) => v.id !== vacia.id) : ventas;
+    if (base.length >= MAX_VENTAS_ABIERTAS) return false;
+    const traida: VentaAbierta = { ...venta, numero: crearVenta(base).numero };
+    set({ ventas: [...base, traida], ...mostrar(traida, state) });
+    return true;
   },
 
   setCustomer: (customer: Customer) => {

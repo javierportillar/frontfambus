@@ -7,7 +7,7 @@ import {
   MOTOSHOP_LOCAL_BASE,
   PRIMARY_API_BASE,
 } from "@/lib/api/backendFailover";
-import { GET, PATCH, POST } from "./route";
+import { GET, PATCH, POST, PUT } from "./route";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? PRIMARY_API_BASE;
 
@@ -589,6 +589,61 @@ describe("Proxy route · reintento antes de despertar a Render", () => {
     expect(fetchMock.mock.calls.every((call) => String(call[0]).includes("masvital-local"))).toBe(true);
     await expect(res.json()).resolves.toMatchObject({
       detail: { code: "nodo_no_disponible", message: expect.stringContaining("tercero") },
+    });
+  });
+
+  it("las ventas en espera compartidas (guardar, listar, traer) van sólo a la PC del negocio", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () =>
+      new Response(JSON.stringify({ ventas: [], tomadas: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const cabeceras = { "content-type": "application/json", "x-tenant": "masvital" };
+
+    await PUT(
+      new NextRequest("http://localhost/api/pos/ventas-abiertas/mias", {
+        method: "PUT",
+        headers: cabeceras,
+        body: JSON.stringify({ ventas: [] }),
+      }),
+      { params: { path: ["pos", "ventas-abiertas", "mias"] } },
+    );
+    await GET(
+      new NextRequest("http://localhost/api/pos/ventas-abiertas", { headers: cabeceras }),
+      { params: { path: ["pos", "ventas-abiertas"] } },
+    );
+    await POST(
+      new NextRequest("http://localhost/api/pos/ventas-abiertas/venta-a/traer", {
+        method: "POST",
+        headers: cabeceras,
+      }),
+      { params: { path: ["pos", "ventas-abiertas", "venta-a", "traer"] } },
+    );
+
+    expect(fetchMock.mock.calls.map((call) => String(call[0]))).toEqual([
+      `${MASVITAL_LOCAL_BASE}/api/pos/ventas-abiertas/mias`,
+      `${MASVITAL_LOCAL_BASE}/api/pos/ventas-abiertas`,
+      `${MASVITAL_LOCAL_BASE}/api/pos/ventas-abiertas/venta-a/traer`,
+    ]);
+  });
+
+  it("sin la PC del negocio, la lista de ventas en espera no se pide a la nube", async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const res = await GET(
+      new NextRequest("http://localhost/api/pos/ventas-abiertas", {
+        headers: { "x-tenant": "masvital" },
+      }),
+      { params: { path: ["pos", "ventas-abiertas"] } },
+    );
+
+    expect(res.status).toBe(503);
+    expect(fetchMock.mock.calls.every((call) => String(call[0]).includes("masvital-local"))).toBe(true);
+    await expect(res.json()).resolves.toMatchObject({
+      detail: { code: "ventas_abiertas_sin_nodo" },
     });
   });
 });

@@ -17,6 +17,8 @@ import { VentasAbiertas, idPestanaVenta } from "@/components/pos/VentasAbiertas"
 import { PaymentModal } from "@/components/pos/PaymentModal";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
 import { PendingSalesPanel } from "@/components/pos/PendingSalesPanel";
+import { AvisosVentasCompartidas } from "@/components/pos/AvisosVentasCompartidas";
+import { VentasDeOtrasCajas } from "@/components/pos/VentasDeOtrasCajas";
 import { useCatalogoPOS } from "@/lib/pos/catalogo";
 import { useVentasGuardadas } from "@/lib/pos/ventasGuardadas";
 import { documentoHabilitado } from "@/lib/pos/types";
@@ -164,6 +166,9 @@ export default function POSPage(): JSX.Element {
       {/* Listener global de códigos de barras (HID < 35ms) y atajos F7/F9 */}
       <BarcodeScannerListener tenant={currentTenant} />
 
+      {/* Ventas en espera compartidas con la PC; aviso si el admin se lleva una. */}
+      <AvisosVentasCompartidas tenant={currentTenant} />
+
       {syncError && (
         <div
           role="alert"
@@ -243,6 +248,8 @@ export default function POSPage(): JSX.Element {
             >
               Facturas
             </Link>
+            {/* Sólo admin: ventas en espera de las otras cajas. */}
+            <VentasDeOtrasCajas />
             {/* Indicador de ventas offline pendientes */}
             {pendingSalesCount > 0 && (
               <button

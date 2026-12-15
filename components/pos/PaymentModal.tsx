@@ -929,6 +929,9 @@ export function PaymentModal({
       tenant,
       createdAt: new Date().toISOString(),
       status: "COMPLETED",
+      // Si un admin se llevó esta venta a su caja, el servidor no la factura
+      // aquí (409 venta_tomada) y el mensaje dice quién la tiene.
+      venta_abierta_id: ventaId,
     };
 
     try {
