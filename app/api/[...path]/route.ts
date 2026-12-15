@@ -22,6 +22,12 @@ const ERP_ANNULMENT_PATH = /^\/api\/erp\/documents\/[^/]+\/\d+\/annulment$/;
 const ERP_TERCERO_WRITE_PATH = /^\/api\/erp\/terceros(\/[^/]+)?$/;
 const POS_CUSTOMERS_PATH = "/api/pos/customers";
 /**
+ * Ventas en espera compartidas entre cajas: viven en la PC del negocio (un
+ * SQLite local), así que todo (leer, guardar, traer) va a su PC y nunca a la
+ * nube ni a la PC del otro negocio.
+ */
+const POS_VENTAS_ABIERTAS_PATH = /^\/api\/pos\/ventas-abiertas(\/.*)?$/;
+/**
  * Internal header used by the bank client for its single unpinned fallback: the
  * proxy must pick a base distinct from the pinned node that just failed.
  */
@@ -123,6 +129,7 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
       (req.method === "POST" && pathname === POS_CUSTOMERS_PATH);
     const isBankJobPoll = req.method === "GET" && BANK_JOB_PATH.test(pathname);
     const esVentaPos = req.method === "POST" && pathname === "/api/pos/sales";
+    const esVentaEnEspera = POS_VENTAS_ABIERTAS_PATH.test(pathname);
     // Nodo del negocio para lecturas (métricas, catálogo, listas) y para
     // crear verificaciones bancarias: Render no automatiza el banco y pagar su
     // 503 previo solo agrega latencia antes de caer al nodo local del tenant.
@@ -195,7 +202,7 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
       resp = respuestaNodo;
       isFallback = true;
       base = nodoBancoPropio;
-    } else if (isBankStamp || isErpAnnulment || isTerceroWrite) {
+    } else if (isBankStamp || isErpAnnulment || isTerceroWrite || esVentaEnEspera) {
       // Estas escrituras modifican el ERP o su registro enlazado. Deben llegar
       // al nodo propio del tenant: un failover genérico podría guardar o anular
       // el mismo número en la base de datos del otro negocio.
@@ -227,8 +234,10 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
                 ? "La PC de este negocio no responde; no se envió la anulación a otro ERP."
                 : isTerceroWrite
                   ? "La PC de este negocio no responde; el tercero no se guardó."
-                  : "No se pudo guardar la verificación en la PC de este negocio.",
-              code: "nodo_no_disponible",
+                  : esVentaEnEspera
+                    ? "La PC de este negocio no responde; las ventas en espera no se comparten."
+                    : "No se pudo guardar la verificación en la PC de este negocio.",
+              code: esVentaEnEspera ? "ventas_abiertas_sin_nodo" : "nodo_no_disponible",
               retryable: true,
             },
           },

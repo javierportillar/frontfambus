@@ -208,6 +208,12 @@ export interface SalePayload {
   syncError?: string;
   cufe?: string | null;
   qrUrl?: string | null;
+  /**
+   * Pestaña (venta en espera) que se cobra. Con ella el servidor rechaza la
+   * factura si un admin se llevó esa venta a su caja, y la saca de la lista
+   * de ventas en espera al facturarla.
+   */
+  venta_abierta_id?: string;
 }
 
 /** Consumidor final estándar DIAN Colombia */
