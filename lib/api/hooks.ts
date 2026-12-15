@@ -2491,6 +2491,9 @@ export interface MeResponse {
   allowed_modules: string[] | null;
   // enabled_features ∩ allowed_modules (admin ve todo). El front lo usa de referencia.
   effective_modules: string[];
+  // Ve costo, ganancia y margen en Ventas (ajuste por rol; admin siempre).
+  // Ausente en un backend anterior a este ajuste = sí lo ve.
+  ve_margen?: boolean;
 }
 
 /**

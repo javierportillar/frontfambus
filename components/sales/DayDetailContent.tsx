@@ -17,6 +17,7 @@ import {
   type ProductAbcMap,
 } from "@/lib/api/hooks";
 import { formatMoneyFull } from "@/lib/format/currency";
+import { useVeMargen } from "@/lib/auth/margen";
 import { Card } from "@/components/ui/Card";
 import { Stat } from "@/components/ui/Stat";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -189,6 +190,8 @@ function DayContent({
   onRefresh,
   isRefreshing,
 }: DayContentProps): JSX.Element {
+  // Costo y ganancia: el admin siempre; gerencia y vendedores según su rol.
+  const veMargen = useVeMargen();
   const [verificando, setVerificando] = useState<DayInvoice | null>(null);
   const [fotoModalTarget, setFotoModalTarget] = useState<ComprobanteFotoTarget | null>(null);
   // Una sola consulta por día: el mapa se cruza con las facturas ya cargadas.
@@ -278,16 +281,18 @@ function DayContent({
   return (
     <>
       {/* KPIs */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 ${veMargen ? "md:grid-cols-4" : "md:grid-cols-3"}`}>
         <Card><Stat label="Ventas del día" value={formatMoneyFull(detail.total_ventas)} subtitle={`${detail.total_facturas} facturas`} /></Card>
         <Card><Stat label="Ticket promedio" value={formatMoneyFull(detail.ticket_promedio)} subtitle={`Max ${formatMoneyFull(detail.ticket_mas_alto)}`} /></Card>
-        <Card>
-          <Stat
-            label="Ganancia del día"
-            value={formatMoneyFull(detail.margen_bruto)}
-            subtitle={detail.margen_porcentaje !== null ? `${detail.margen_porcentaje.toFixed(1)}% de margen` : "venta − costo"}
-          />
-        </Card>
+        {veMargen && (
+          <Card>
+            <Stat
+              label="Ganancia del día"
+              value={formatMoneyFull(detail.margen_bruto)}
+              subtitle={detail.margen_porcentaje !== null ? `${detail.margen_porcentaje.toFixed(1)}% de margen` : "venta − costo"}
+            />
+          </Card>
+        )}
         <Card><Stat label="Ítems por factura" value={detail.items_por_factura.toFixed(1)} subtitle={`Hora pico ${hourPico}`} /></Card>
       </div>
 
@@ -646,6 +651,8 @@ export function InvoiceCard({
   tieneFoto?: boolean;
   onVerFoto?: (invoice: DayInvoice) => void;
 }): JSX.Element {
+  // Costo y ganancia: el admin siempre; gerencia y vendedores según su rol.
+  const veMargen = useVeMargen();
   const verificar = onVerify !== undefined && puedeVerificarPago(invoice, fechaDia);
   const valorVerificar = valorVerificacionFactura(invoice);
   const tienePagoMixto = Boolean(invoice.pagos && invoice.pagos.length > 1);
@@ -688,7 +695,7 @@ export function InvoiceCard({
             </span>
           )}
           <span className="ml-auto flex items-center gap-2">
-            {invoice.ganancia !== null && (
+            {veMargen && invoice.ganancia !== null && (
               <span className="rounded-full bg-green-50 px-2 py-0.5 text-[10px] font-semibold text-green-700">
                 gana {formatMoneyFull(invoice.ganancia)}
               </span>
@@ -787,12 +794,16 @@ export function InvoiceCard({
           </button>
         </div>
       )}
-      <div className="mb-2 grid grid-cols-2 gap-2 text-xs md:grid-cols-5">
+      <div className={`mb-2 grid grid-cols-2 gap-2 text-xs ${veMargen ? "md:grid-cols-5" : "md:grid-cols-2"}`}>
         <div><span className="text-text-muted">Vendedor:</span> <strong>{invoice.vendedor}</strong></div>
         <div><span className="text-text-muted">Subtotal:</span> <strong>{formatMoneyFull(invoice.subtotal)}</strong></div>
-        <div><span className="text-text-muted">Costo:</span> <strong>{invoice.costo_total > 0 ? formatMoneyFull(invoice.costo_total) : "—"}</strong></div>
-        <div><span className="text-text-muted">Ganancia:</span> <strong className="text-green-700">{invoice.ganancia !== null ? formatMoneyFull(invoice.ganancia) : "—"}</strong></div>
-        <div><span className="text-text-muted">Margen:</span> <strong>{invoice.margen_pct !== null ? `${invoice.margen_pct}%` : "—"}</strong></div>
+        {veMargen && (
+          <>
+            <div><span className="text-text-muted">Costo:</span> <strong>{invoice.costo_total > 0 ? formatMoneyFull(invoice.costo_total) : "—"}</strong></div>
+            <div><span className="text-text-muted">Ganancia:</span> <strong className="text-green-700">{invoice.ganancia !== null ? formatMoneyFull(invoice.ganancia) : "—"}</strong></div>
+            <div><span className="text-text-muted">Margen:</span> <strong>{invoice.margen_pct !== null ? `${invoice.margen_pct}%` : "—"}</strong></div>
+          </>
+        )}
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
@@ -801,9 +812,9 @@ export function InvoiceCard({
               <th className="py-1 pr-1 text-center">Tipo</th>
               <th className="px-1">Producto</th>
               <th className="px-1 text-right">Cant.</th>
-              <th className="px-1 text-right">Se compró</th>
+              {veMargen && <th className="px-1 text-right">Se compró</th>}
               <th className="px-1 text-right">Se vendió</th>
-              <th className="px-1 text-right">Ganancia</th>
+              {veMargen && <th className="px-1 text-right">Ganancia</th>}
             </tr>
           </thead>
           <tbody>
@@ -828,13 +839,17 @@ export function InvoiceCard({
                     </button>
                   </td>
                   <td className="px-1 text-right tabular-nums">{r.cantidad.toLocaleString("es-CO")}</td>
-                  <td className="px-1 text-right tabular-nums text-text-secondary">{Math.abs(r.costo_total) > 0 ? formatMoneyFull(r.costo_total) : "—"}</td>
+                  {veMargen && (
+                    <td className="px-1 text-right tabular-nums text-text-secondary">{Math.abs(r.costo_total ?? 0) > 0 ? formatMoneyFull(r.costo_total) : "—"}</td>
+                  )}
                   <td className="px-1 text-right tabular-nums font-medium">{formatMoneyFull(r.total_detalle)}</td>
-                  <td className="px-1 text-right tabular-nums">
-                    {r.ganancia !== null ? (
-                      <span className="text-green-700 font-semibold">{formatMoneyFull(r.ganancia)}<span className="block text-[0.6rem] font-normal text-text-muted">{r.margen_pct}%</span></span>
-                    ) : "—"}
-                  </td>
+                  {veMargen && (
+                    <td className="px-1 text-right tabular-nums">
+                      {r.ganancia !== null ? (
+                        <span className="text-green-700 font-semibold">{formatMoneyFull(r.ganancia)}<span className="block text-[0.6rem] font-normal text-text-muted">{r.margen_pct}%</span></span>
+                      ) : "—"}
+                    </td>
+                  )}
                 </tr>
               );
             })}

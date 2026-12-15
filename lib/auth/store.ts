@@ -24,6 +24,8 @@ interface AuthState {
     currentTenant: string;
     enabledFeatures: string[];
     allowedModules: string[] | null;
+    /** Ve costo y ganancia en Ventas (ajuste por rol; ausente = sí). */
+    veMargen?: boolean;
   }) => void;
 
   // ---- Session ----
@@ -42,6 +44,10 @@ interface AuthState {
   // null = sin restricción (admin / usuario heredado). Lista = restringe la nav.
   allowedModules: string[] | null;
   setAllowedModules: (modules: string[] | null) => void;
+
+  // ---- Ajustes por rol ----
+  /** Ve costo, ganancia y margen en Ventas. El admin siempre (ver useVeMargen). */
+  veMargen: boolean;
 }
 
 type PersistableAuthState = Pick<
@@ -54,6 +60,7 @@ type PersistableAuthState = Pick<
   | "availableTenants"
   | "enabledFeatures"
   | "allowedModules"
+  | "veMargen"
   | "returnUrl"
 >;
 
@@ -67,6 +74,7 @@ export function authPersistedState(state: PersistableAuthState): PersistableAuth
     availableTenants: state.availableTenants,
     enabledFeatures: state.enabledFeatures,
     allowedModules: state.allowedModules,
+    veMargen: state.veMargen,
     returnUrl: state.returnUrl,
   };
 }
@@ -98,6 +106,7 @@ export const useAuthStore = create<AuthState>()(
           currentTenant: null,
           enabledFeatures: [],
           allowedModules: null,
+          veMargen: true,
           returnUrl: null,
         });
       },
@@ -111,6 +120,7 @@ export const useAuthStore = create<AuthState>()(
         currentTenant: session.currentTenant,
         enabledFeatures: session.enabledFeatures,
         allowedModules: session.allowedModules,
+        veMargen: session.veMargen ?? true,
         permissionsReady: true,
       }),
 
@@ -131,6 +141,9 @@ export const useAuthStore = create<AuthState>()(
       // ---- RBAC per-user modules ----
       allowedModules: null,
       setAllowedModules: (modules) => set({ allowedModules: modules, permissionsReady: true }),
+
+      // ---- Ajustes por rol ----
+      veMargen: true,
     }),
     {
       name: "motoshop_auth",

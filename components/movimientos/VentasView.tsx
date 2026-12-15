@@ -32,6 +32,7 @@ import {
   type SalesSelectionState,
 } from "@/lib/sales/movimientos";
 import { useAuthStore } from "@/lib/auth/store";
+import { useVeMargen } from "@/lib/auth/margen";
 import { Card } from "@/components/ui/Card";
 import { Stat } from "@/components/ui/Stat";
 import { Table } from "@/components/ui/Table";
@@ -135,6 +136,8 @@ function fillDailySeries(days: DailyPoint[] | undefined, month: string, visibleD
 export function VentasView(): JSX.Element {
   const [tab, setTab] = useState<Tab>("diaria");
   const currentTenant = useAuthStore((state) => state.currentTenant);
+  // Costo y ganancia: el admin siempre; gerencia y vendedores según su rol.
+  const veMargen = useVeMargen();
   const [selection, setSelection] = useState<SalesSelectionState>(() => ({
     scopeKey: null,
     selectedDate: "",
@@ -521,14 +524,20 @@ export function VentasView(): JSX.Element {
 
           {monthDetail.data && (
             <>
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                <Card>
-                  <Stat
-                    label="Margen bruto"
-                    value={formatMoneyFull(monthDetail.data.margen_bruto)}
-                    subtitle={monthDetail.data.margen_porcentaje !== null ? `${monthDetail.data.margen_porcentaje.toFixed(1)}% del revenue` : "—"}
-                  />
-                </Card>
+              <div
+                className={`grid grid-cols-2 gap-3 ${
+                  !veMargen ? (hasVendorData ? "md:grid-cols-3" : "md:grid-cols-2") : "md:grid-cols-4"
+                }`}
+              >
+                {veMargen && (
+                  <Card>
+                    <Stat
+                      label="Margen bruto"
+                      value={formatMoneyFull(monthDetail.data.margen_bruto)}
+                      subtitle={monthDetail.data.margen_porcentaje !== null ? `${monthDetail.data.margen_porcentaje.toFixed(1)}% del revenue` : "—"}
+                    />
+                  </Card>
+                )}
                 <Card>
                   <Stat
                     label="Mejor día"
@@ -551,7 +560,7 @@ export function VentasView(): JSX.Element {
                       subtitle={monthDetail.data.vendedores_top[0] ? formatMoneyFull(monthDetail.data.vendedores_top[0].total_ventas) : ""}
                     />
                   </Card>
-                ) : (
+                ) : veMargen ? (
                   <Card>
                     <Stat
                       label="Margen bruto"
@@ -559,7 +568,7 @@ export function VentasView(): JSX.Element {
                       subtitle="del revenue del mes"
                     />
                   </Card>
-                )}
+                ) : null}
               </div>
 
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -653,11 +662,13 @@ export function VentasView(): JSX.Element {
             </>
           )}
 
-          <MargenMensualTable
-            highlightMonth={selectedMonth}
-            initialLimit={12}
-            title={`Margen mensual — destacado ${monthLabel(selectedMonth)}`}
-          />
+          {veMargen && (
+            <MargenMensualTable
+              highlightMonth={selectedMonth}
+              initialLimit={12}
+              title={`Margen mensual — destacado ${monthLabel(selectedMonth)}`}
+            />
+          )}
         </>
       )}
 
@@ -728,18 +739,22 @@ export function VentasView(): JSX.Element {
             isOverviewRefreshing={daily.isValidating || sales.isValidating}
           />
 
-          <MargenMensualTable
-            highlightMonth={selectedDate ? selectedDate.slice(0, 7) : undefined}
-            initialLimit={6}
-            title="Margen mensual — contexto del día"
-          />
+          {veMargen && (
+            <MargenMensualTable
+              highlightMonth={selectedDate ? selectedDate.slice(0, 7) : undefined}
+              initialLimit={6}
+              title="Margen mensual — contexto del día"
+            />
+          )}
         </>
       )}
 
       {tab === "historica" && (
         <>
           <HistoricaTab />
-          <MargenMensualTable initialLimit={12} title="Margen mensual — histórico completo" />
+          {veMargen && (
+            <MargenMensualTable initialLimit={12} title="Margen mensual — histórico completo" />
+          )}
         </>
       )}
 

@@ -12,10 +12,12 @@ describe("auth persistence", () => {
       availableTenants: ["motoshop"],
       enabledFeatures: ["analisis", "forecast"],
       allowedModules: ["analisis"],
+      veMargen: false,
       returnUrl: null,
     });
 
     expect(persisted.allowedModules).toEqual(["analisis"]);
+    expect(persisted.veMargen).toBe(false);
     expect(persisted).not.toHaveProperty("permissionsReady");
   });
 });
