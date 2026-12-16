@@ -1,12 +1,36 @@
 import { describe, expect, it } from "vitest";
-import { gastosFuentesUrl, type CuentaEgresos, type GastosMes } from "@/lib/api/gastosFuentes";
 import {
+  gastosFuentesUrl,
+  type CuentaEgresos,
+  type GastosMes,
+  type TerceroEgresos,
+} from "@/lib/api/gastosFuentes";
+import {
+  claveCuenta,
+  cuentaEditable,
   cuentasDelMes,
   mesInicial,
   subtituloGastos,
+  tercerosDelMes,
   totalesPorTipo,
   valorCuenta,
+  valorTercero,
 } from "./fuentes";
+
+function tercero(parcial: Partial<TerceroEgresos>): TerceroEgresos {
+  return {
+    nit: "100",
+    nombre: "FAMILIA MASVITAL",
+    valor: null,
+    tipo: null,
+    categoria: null,
+    total: 0,
+    documentos: 1,
+    por_mes: {},
+    por_clasificar_por_mes: {},
+    ...parcial,
+  };
+}
 
 function cuenta(parcial: Partial<CuentaEgresos>): CuentaEgresos {
   return {
@@ -101,5 +125,36 @@ describe("url de fuentes", () => {
     expect(gastosFuentesUrl("2026-07", "2026-12")).toBe("/api/gastos/fuentes?desde=2026-07&hasta=2026-12");
     expect(gastosFuentesUrl("2026-12", "2026-07")).toBeNull();
     expect(gastosFuentesUrl("2026-13", "2026-12")).toBeNull();
+  });
+});
+
+describe("terceros y filas sin cuenta de gasto", () => {
+  it("lista los terceros del mes, primero los que tienen algo por clasificar", () => {
+    const lista = tercerosDelMes([
+      tercero({ nit: "1", nombre: "MILDAN", por_mes: { "2026-10": 92000 } }),
+      tercero({
+        nit: "2", nombre: "JENNY ARMERO", por_mes: { "2026-10": 14300 },
+        por_clasificar_por_mes: { "2026-10": 14300 },
+      }),
+      tercero({ nit: "3", nombre: "SANTO SANO", por_mes: { "2026-11": 73000 } }),
+    ], "2026-10");
+    expect(lista.map((t) => t.nit)).toEqual(["2", "1"]);
+    expect(lista[0]).toMatchObject({ monto_mes: 14300, pendiente_mes: 14300 });
+    expect(tercerosDelMes(undefined, "2026-10")).toEqual([]);
+  });
+
+  it("el selector del tercero parte de su regla", () => {
+    expect(valorTercero(tercero({ valor: "no_gasto" }))).toBe("no_gasto");
+    expect(valorTercero(tercero({}))).toBe("");
+  });
+
+  it("la fila de lo que sale y entra a la misma caja no se edita como cuenta", () => {
+    const misma = cuenta({ cuenta: "11050501", clave: "misma:11050501", editable: false });
+    expect(claveCuenta(misma)).toBe("misma:11050501");
+    expect(cuentaEditable(misma)).toBe(false);
+    // Respuestas de antes de este cambio: sin clave ni editable.
+    expect(claveCuenta(cuenta({}))).toBe("519525");
+    expect(cuentaEditable(cuenta({}))).toBe(true);
+    expect(cuentaEditable(cuenta({ cuenta: "" }))).toBe(false);
   });
 });

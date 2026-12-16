@@ -6,7 +6,8 @@
  *
  * Cada (mes, categoría) usa una sola fuente, así nada se cuenta dos veces.
  * Las cuentas debitadas en los egresos deciden si algo es gasto (pagar a un
- * proveedor no lo es: ya está en el costo de la mercancía).
+ * proveedor no lo es: ya está en el costo de la mercancía), salvo que el
+ * tercero tenga regla propia: esa gana para todos sus egresos.
  */
 
 import { useMemo, useState } from "react";
@@ -19,14 +20,19 @@ import {
   type FuenteCategoria,
   type GastoCategoriaMes,
   type ReglaGasto,
+  type TerceroEgresos,
 } from "@/lib/api/gastosFuentes";
 import {
+  claveCuenta,
+  cuentaEditable,
   cuentasDelMes,
   FUENTE_AYUDA,
   FUENTE_LABELS,
   mesInicial,
+  tercerosDelMes,
   TIPO_LABELS,
   valorCuenta,
+  valorTercero,
   type ValorCuenta,
 } from "@/lib/gastos/fuentes";
 import { mesCorto, mesLargo } from "@/lib/egresos/presentacion";
@@ -113,7 +119,7 @@ function SelectorCuenta({
       value={valorCuenta(cuenta)}
       disabled={ocupado}
       onChange={(e) => onCambiar(e.target.value as ValorCuenta)}
-      className={`${SELECT_CLS} max-w-full ${porClasificar ? "border-amber-400" : ""}`}
+      className={`${SELECT_CLS} w-full max-w-full sm:w-auto ${porClasificar ? "border-amber-400" : ""}`}
     >
       <option value="">
         {cuenta.regla === "usuario" ? "Volver al automático" : `Automático: ${actual}`}
@@ -122,6 +128,43 @@ function SelectorCuenta({
         <option key={cat} value={cat}>Gasto · {CATEGORIA_LABELS[cat]}</option>
       ))}
       <option value="no_gasto">No es gasto</option>
+    </select>
+  );
+}
+
+function etiquetaRegla(valor: ValorCuenta): string {
+  if (valor === "") return "Según la cuenta";
+  return valor === "no_gasto" ? "No es gasto" : CATEGORIA_LABELS[valor];
+}
+
+function SelectorTercero({
+  tercero,
+  editable,
+  ocupado,
+  onCambiar,
+}: {
+  tercero: TerceroEgresos;
+  editable: boolean;
+  ocupado: boolean;
+  onCambiar: (valor: ValorCuenta) => void;
+}): JSX.Element {
+  const valor = valorTercero(tercero);
+  if (!editable) {
+    return <span className="text-text-secondary">{etiquetaRegla(valor)}</span>;
+  }
+  return (
+    <select
+      aria-label={`Cómo cuentan los egresos de ${tercero.nombre || tercero.nit}`}
+      value={valor}
+      disabled={ocupado}
+      onChange={(e) => onCambiar(e.target.value as ValorCuenta)}
+      className={`${SELECT_CLS} w-full max-w-full sm:w-auto`}
+    >
+      <option value="">{valor === "" ? "Según la cuenta" : "Volver a según la cuenta"}</option>
+      {CATEGORIAS.map((cat) => (
+        <option key={cat} value={cat}>Gasto · {CATEGORIA_LABELS[cat]}</option>
+      ))}
+      <option value="no_gasto">No es gasto (mercancía u otro)</option>
     </select>
   );
 }
@@ -141,6 +184,11 @@ export function GastosFuentesPanel({ canEdit }: { canEdit: boolean }): JSX.Eleme
     () => (data && mes ? cuentasDelMes(data.cuentas, mes) : []),
     [data, mes],
   );
+  const terceros = useMemo(
+    () => (data && mes ? tercerosDelMes(data.terceros, mes) : []),
+    [data, mes],
+  );
+  const hayReglasDeTercero = terceros.some((t) => t.valor !== null);
 
   const guardar = async (regla: ReglaGasto, id: string) => {
     setGuardando(id);
@@ -301,7 +349,8 @@ export function GastosFuentesPanel({ canEdit }: { canEdit: boolean }): JSX.Eleme
         {datosMes && datosMes.por_clasificar > 0 && (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
             Hay <strong>{formatMoneyFull(datosMes.por_clasificar)}</strong> en egresos de este mes
-            sin clasificar: no se cuentan en el balance hasta que les asignes una categoría abajo.
+            sin clasificar: no se cuentan en el balance hasta que les asignes una categoría abajo,
+            por cuenta o por tercero.
           </p>
         )}
         {datosMes && datosMes.no_gasto > 0 && (
@@ -330,7 +379,7 @@ export function GastosFuentesPanel({ canEdit }: { canEdit: boolean }): JSX.Eleme
                     ? CATEGORIA_LABELS[c.categoria]
                     : TIPO_LABELS[c.tipo];
                   return (
-                    <tr key={c.cuenta || "sin-cuenta"} className="border-b border-border/60 align-top">
+                    <tr key={claveCuenta(c) || "sin-cuenta"} className="border-b border-border/60 align-top">
                       <td className="py-1.5">
                         <span className="font-mono text-text-secondary">{c.cuenta || "—"}</span>{" "}
                         <span className="text-text-primary">{c.nombre || "Sin detalle contable"}</span>
@@ -338,7 +387,7 @@ export function GastosFuentesPanel({ canEdit }: { canEdit: boolean }): JSX.Eleme
                           <SelectorCuenta
                             cuenta={c}
                             actual={actual}
-                            editable={canEdit && c.cuenta !== ""}
+                            editable={canEdit && cuentaEditable(c)}
                             ocupado={guardando !== null}
                             onCambiar={(valor) => void guardar(
                               { tipo: "cuenta", clave: c.cuenta, valor: valor === "" ? null : valor },
@@ -359,6 +408,61 @@ export function GastosFuentesPanel({ canEdit }: { canEdit: boolean }): JSX.Eleme
                     </tr>
                   );
                 })}
+              </tbody>
+            </table>
+            {hayReglasDeTercero && (
+              <p className="mt-1 text-[11px] text-text-muted">
+                Los egresos de terceros con regla propia no se suman aquí: cuentan según su tercero.
+              </p>
+            )}
+          </div>
+        )}
+
+        {terceros.length > 0 && mes && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <caption className="pb-2 text-left text-xs font-medium text-text-secondary">
+                Terceros de los egresos de {mesLargo(mes)}
+                <span className="mt-0.5 block font-normal text-text-muted">
+                  Una regla por tercero gana sobre la cuenta en todos sus egresos. Sirve para
+                  pedidos de mercancía registrados como gasto y para egresos que salen y entran a
+                  la misma caja.
+                </span>
+              </caption>
+              <thead>
+                <tr className="border-b border-border text-text-muted">
+                  <th className="py-1.5 text-left font-medium">Tercero y cómo cuenta</th>
+                  <th className="px-2 text-right font-medium">Monto</th>
+                </tr>
+              </thead>
+              <tbody>
+                {terceros.map((t) => (
+                  <tr key={t.nit} className="border-b border-border/60 align-top">
+                    <td className="py-1.5">
+                      <span className="text-text-primary">{t.nombre || "Sin nombre"}</span>{" "}
+                      <span className="font-mono text-[11px] text-text-muted">{t.nit}</span>
+                      <div className="mt-1">
+                        <SelectorTercero
+                          tercero={t}
+                          editable={canEdit}
+                          ocupado={guardando !== null}
+                          onCambiar={(valor) => void guardar(
+                            { tipo: "tercero", clave: t.nit, valor: valor === "" ? null : valor },
+                            `tercero-${t.nit}`,
+                          )}
+                        />
+                        {t.pendiente_mes > 0 && (
+                          <p className="mt-0.5 text-[11px] font-medium text-amber-800">
+                            {formatMoneyFull(t.pendiente_mes)} por clasificar
+                          </p>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-2 text-right tabular-nums text-text-primary">
+                      {formatMoneyFull(t.monto_mes)}
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>
