@@ -7,6 +7,7 @@ import type {
   CuentaEgresos,
   FuenteCategoria,
   GastosMes,
+  TerceroEgresos,
   TipoCuenta,
 } from "@/lib/api/gastosFuentes";
 
@@ -34,6 +35,39 @@ export type ValorCuenta = "" | GastoCategoria | "no_gasto";
 export function valorCuenta(cuenta: CuentaEgresos): ValorCuenta {
   if (cuenta.regla !== "usuario") return "";
   return cuenta.tipo === "no_gasto" ? "no_gasto" : (cuenta.categoria ?? "");
+}
+
+/** Clave única de una fila de cuenta (las respuestas viejas no la traen). */
+export function claveCuenta(cuenta: CuentaEgresos): string {
+  return cuenta.clave ?? cuenta.cuenta;
+}
+
+/** Si se le puede poner regla de cuenta. */
+export function cuentaEditable(cuenta: CuentaEgresos): boolean {
+  return cuenta.editable ?? cuenta.cuenta !== "";
+}
+
+/** Valor del selector de un tercero: "" = según la cuenta de cada egreso. */
+export function valorTercero(tercero: TerceroEgresos): ValorCuenta {
+  return tercero.valor ?? "";
+}
+
+/**
+ * Terceros con egresos en el mes: primero los que tienen algo por
+ * clasificar, luego por monto.
+ */
+export function tercerosDelMes(
+  terceros: TerceroEgresos[] | undefined,
+  mes: string,
+): Array<TerceroEgresos & { monto_mes: number; pendiente_mes: number }> {
+  return (terceros ?? [])
+    .map((t) => ({
+      ...t,
+      monto_mes: t.por_mes[mes] ?? 0,
+      pendiente_mes: t.por_clasificar_por_mes[mes] ?? 0,
+    }))
+    .filter((t) => t.monto_mes > 0)
+    .sort((a, b) => b.pendiente_mes - a.pendiente_mes || b.monto_mes - a.monto_mes);
 }
 
 /** Mes más reciente que tenga algún gasto, o el último del rango. */

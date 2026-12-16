@@ -4,9 +4,11 @@
  * - `GET /api/gastos/fuentes?desde=YYYY-MM&hasta=YYYY-MM` → por mes y
  *   categoría: lo que vino de los egresos de SgHermes, lo cargado a mano y la
  *   fuente que usa el balance; además, las cuentas debitadas en los egresos
- *   con su clasificación (gasto, no es gasto, por clasificar).
- * - `PUT /api/gastos/reglas` → cambia la clasificación de una cuenta o la
- *   fuente de una categoría (admin/gerente). `valor: null` vuelve al defecto.
+ *   con su clasificación (gasto, no es gasto, por clasificar), y los terceros
+ *   a los que se les pagó.
+ * - `PUT /api/gastos/reglas` → cambia la clasificación de una cuenta o de un
+ *   tercero (gana sobre la cuenta para todos sus egresos), o la fuente de una
+ *   categoría (admin/gerente). `valor: null` vuelve al defecto.
  *
  * Las claves de SWR empiezan con `/api/gastos`, así que la invalidación que
  * ya hace la pestaña de gastos al crear o borrar también refresca esto.
@@ -40,6 +42,10 @@ export interface GastosMes {
 }
 
 export interface CuentaEgresos {
+  /** Clave única de la fila ("misma:<cuenta>" = sale y entra a esa cuenta). */
+  clave?: string;
+  /** Se le puede poner regla de cuenta. */
+  editable?: boolean;
   cuenta: string;
   nombre: string;
   tipo: TipoCuenta;
@@ -51,6 +57,19 @@ export interface CuentaEgresos {
   por_mes: Record<string, number>;
 }
 
+export interface TerceroEgresos {
+  nit: string;
+  nombre: string;
+  /** Regla del tercero; null = cuenta según la cuenta de cada egreso. */
+  valor: GastoCategoria | "no_gasto" | null;
+  tipo: TipoCuenta | null;
+  categoria: GastoCategoria | null;
+  total: number;
+  documentos: number;
+  por_mes: Record<string, number>;
+  por_clasificar_por_mes: Record<string, number>;
+}
+
 export interface GastosFuentesResponse {
   desde: string;
   hasta: string;
@@ -58,11 +77,13 @@ export interface GastosFuentesResponse {
   aviso: string | null;
   meses: GastosMes[];
   cuentas: CuentaEgresos[];
+  terceros?: TerceroEgresos[];
   fuentes_categoria: Record<GastoCategoria, FuenteCategoria>;
 }
 
 export type ReglaGasto =
   | { tipo: "cuenta"; clave: string; valor: GastoCategoria | "no_gasto" | null }
+  | { tipo: "tercero"; clave: string; valor: GastoCategoria | "no_gasto" | null }
   | { tipo: "categoria"; clave: GastoCategoria; valor: FuenteCategoria | null };
 
 const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
