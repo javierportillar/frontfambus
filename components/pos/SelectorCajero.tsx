@@ -26,7 +26,8 @@ function enfocarBuscadorDeProductos(): void {
 /**
  * "Cajero: …" en la cabecera de la venta. Con la lista de la PC es un botón
  * que abre la búsqueda de cajeros; la elección queda fija en esta caja hasta
- * que la cambien. Sin lista es texto, como antes.
+ * que la cambien. Sin lista es texto, como antes. Si la lista trae usuarios
+ * de la app (sólo al admin), salen aparte de los vendedores de SgHermes.
  */
 export function SelectorCajero({
   cajero,
@@ -60,6 +61,10 @@ export function SelectorCajero({
   }
 
   const encontrados = filtrarCajeros(otros, busqueda);
+  const agrupado = otros.some((c) => c.origen === "app");
+  const deLaApp = encontrados.filter((c) => c.origen === "app");
+  const deSgHermes = encontrados.filter((c) => c.origen !== "app");
+  const enOrden = [...deLaApp, ...deSgHermes];
   const yoCoincide = filtrarCajeros([{ nit: lista.propio ?? "", nombre: nombreUsuario }], busqueda).length > 0;
 
   function cerrar(): void {
@@ -82,13 +87,41 @@ export function SelectorCajero({
       e.preventDefault();
       // Enter elige el primero de la lista, como en el buscador de clientes.
       if (yoCoincide) elegir(null);
-      else if (encontrados[0]) elegir(encontrados[0]);
+      else if (enOrden[0]) elegir(enOrden[0]);
     }
   }
 
   const elegido = cajero.nitElegido !== null;
   const opcion =
     "flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface-alt focus:bg-surface-alt focus:outline-none";
+
+  function opciones(cajeros: CajeroPOS[]): JSX.Element[] {
+    return cajeros.map((c) => (
+      <li key={c.nit}>
+        <button type="button" className={opcion} onClick={() => elegir(c)}>
+          <span>
+            <span className="font-semibold">{c.nombre}</span>{" "}
+            <span className="font-mono text-xs text-text-muted">
+              {c.login ? `${c.login} · ${c.nit}` : c.nit}
+            </span>
+          </span>
+          {cajero.nitElegido === c.nit && <span aria-label="actual">✓</span>}
+        </button>
+      </li>
+    ));
+  }
+
+  function grupo(titulo: string, cajeros: CajeroPOS[]): JSX.Element | null {
+    if (cajeros.length === 0) return null;
+    return (
+      <li>
+        <p className="px-3 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wide text-text-muted">
+          {titulo}
+        </p>
+        <ul aria-label={titulo}>{opciones(cajeros)}</ul>
+      </li>
+    );
+  }
 
   return (
     <div ref={contenedorRef} className="relative pb-1">
@@ -145,20 +178,19 @@ export function SelectorCajero({
                 </button>
               </li>
             )}
-            {encontrados.map((c) => (
-              <li key={c.nit}>
-                <button type="button" className={opcion} onClick={() => elegir(c)}>
-                  <span>
-                    <span className="font-semibold">{c.nombre}</span>{" "}
-                    <span className="font-mono text-xs text-text-muted">{c.nit}</span>
-                  </span>
-                  {cajero.nitElegido === c.nit && <span aria-label="actual">✓</span>}
-                </button>
-              </li>
-            ))}
+            {agrupado ? (
+              <>
+                {grupo("Usuarios de la app", deLaApp)}
+                {grupo("Vendedores de SgHermes", deSgHermes)}
+              </>
+            ) : (
+              opciones(encontrados)
+            )}
             {!yoCoincide && encontrados.length === 0 && (
               <li className="px-3 py-2 text-sm text-text-muted">
-                Nadie con ese nombre o documento entre los vendedores de SgHermes.
+                {agrupado
+                  ? "Nadie con ese nombre o documento."
+                  : "Nadie con ese nombre o documento entre los vendedores de SgHermes."}
               </li>
             )}
           </ul>

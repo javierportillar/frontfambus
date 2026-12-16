@@ -5,7 +5,8 @@
  *
  * La caja puede elegir quién es el cajero de la venta en curso entre los
  * vendedores y empleados activos de SgHermes del negocio
- * (`GET /api/pos/cajeros`). La factura queda con ese cajero como vendedor y
+ * (`GET /api/pos/cajeros`); el admin ve además, aparte, los usuarios de la
+ * app con NIT de SgHermes. La factura queda con ese cajero como vendedor y
  * operador, y la tirilla lo imprime. Sin elegir a nadie, el cajero es el
  * usuario con sesión, como siempre.
  *
@@ -20,10 +21,16 @@ import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { apiFetch } from "@/lib/api/client";
 
+/** De dónde sale el cajero: un usuario de la app (sólo lo ve el admin) o SgHermes. */
+export type OrigenCajero = "app" | "sghermes";
+
 export interface CajeroPOS {
   /** NIT del tercero en SgHermes (`facventas.nitvend`). */
   nit: string;
   nombre: string;
+  origen?: OrigenCajero;
+  /** Login del usuario de la app (`origen = "app"`). */
+  login?: string;
 }
 
 export interface ListaCajerosPOS {
@@ -62,7 +69,13 @@ export async function obtenerCajerosPOS(tenant: string): Promise<ListaCajerosPOS
     ? obj.cajeros
         .map((fila): CajeroPOS => {
           const item = fila && typeof fila === "object" ? (fila as Record<string, unknown>) : {};
-          return { nit: texto(item.nit), nombre: texto(item.nombre) };
+          const cajero: CajeroPOS = {
+            nit: texto(item.nit),
+            nombre: texto(item.nombre),
+            origen: item.origen === "app" ? "app" : "sghermes",
+          };
+          const login = texto(item.usuario);
+          return login ? { ...cajero, login } : cajero;
         })
         .filter((c) => c.nit !== "" && c.nombre !== "")
     : [];
@@ -96,12 +109,13 @@ export function textoPlano(valor: string): string {
     .toLowerCase();
 }
 
-/** Cajeros que coinciden con lo buscado (cada palabra, en cualquier orden). */
+/** Cajeros que coinciden con lo buscado (cada palabra, en cualquier orden),
+ * por nombre, documento o login. */
 export function filtrarCajeros(cajeros: CajeroPOS[], busqueda: string): CajeroPOS[] {
   const palabras = textoPlano(busqueda).split(/\s+/).filter(Boolean);
   if (palabras.length === 0) return cajeros;
   return cajeros.filter((c) => {
-    const pajar = textoPlano(`${c.nit} ${c.nombre}`);
+    const pajar = textoPlano(`${c.nit} ${c.nombre} ${c.login ?? ""}`);
     return palabras.every((p) => pajar.includes(p));
   });
 }

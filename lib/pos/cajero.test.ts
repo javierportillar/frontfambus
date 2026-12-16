@@ -89,13 +89,34 @@ describe("filtrarCajeros", () => {
   it("también por documento", () => {
     expect(filtrarCajeros(LISTA.cajeros, "1116")).toEqual([KAROL]);
   });
+
+  it("y por el login de los usuarios de la app", () => {
+    const socia = { nit: "12345678", nombre: "SOCIA", origen: "app" as const, login: "fran" };
+    expect(filtrarCajeros([...LISTA.cajeros, socia], "fran")).toEqual([socia]);
+  });
 });
 
 describe("obtenerCajerosPOS", () => {
-  it("lee la lista de la PC del negocio", async () => {
-    vi.mocked(apiFetch).mockResolvedValue(respuesta(200, LISTA));
+  it("lee la lista de la PC del negocio, con el origen de cada cajero", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      respuesta(200, {
+        cajeros: [
+          { nit: "12345678", nombre: "SOCIA", origen: "app", usuario: "socia" },
+          { ...PAOLA, origen: "sghermes" },
+          KAROL, // sin origen: SgHermes
+        ],
+        propio: KAROL.nit,
+      }),
+    );
 
-    await expect(obtenerCajerosPOS("motoshop")).resolves.toEqual(LISTA);
+    await expect(obtenerCajerosPOS("motoshop")).resolves.toEqual({
+      cajeros: [
+        { nit: "12345678", nombre: "SOCIA", origen: "app", login: "socia" },
+        { ...PAOLA, origen: "sghermes" },
+        { ...KAROL, origen: "sghermes" },
+      ],
+      propio: KAROL.nit,
+    });
     expect(apiFetch).toHaveBeenCalledWith("/api/pos/cajeros", {
       headers: { "X-Tenant": "motoshop" },
     });

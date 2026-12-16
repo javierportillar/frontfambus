@@ -66,6 +66,38 @@ describe("SelectorCajero", () => {
     expect(onElegir).not.toHaveBeenCalled();
   });
 
+  it("el admin ve aparte los usuarios de la app y los vendedores de SgHermes", () => {
+    const socia = { nit: "12345678", nombre: "SOCIA", origen: "app" as const, login: "socia" };
+    const lista: ListaCajerosPOS = {
+      cajeros: [socia, { ...HAROL, origen: "sghermes" }, { ...PAOLA, origen: "sghermes" }],
+      propio: null,
+    };
+    const onElegir = vi.fn();
+    render(<SelectorCajero cajero={DEL_USUARIO} lista={lista} nombreUsuario="ADMIN" onElegir={onElegir} />);
+    fireEvent.click(screen.getByRole("button", { name: /Cajero:/ }));
+
+    const usuarios = screen.getByRole("list", { name: "Usuarios de la app" });
+    expect(usuarios.textContent).toContain("SOCIA");
+    expect(usuarios.textContent).toContain("socia · 12345678");
+    const sghermes = screen.getByRole("list", { name: "Vendedores de SgHermes" });
+    expect(sghermes.textContent).toContain("HAROL CAICEDO");
+    expect(sghermes.textContent).toContain("PAOLA ANDREA OTEGA E");
+    expect(sghermes.textContent).not.toContain("SOCIA");
+
+    // Se busca también por el login, y Enter elige.
+    const buscador = screen.getByRole("searchbox", { name: /Buscar cajero/ });
+    fireEvent.change(buscador, { target: { value: "socia" } });
+    expect(screen.queryByRole("list", { name: "Vendedores de SgHermes" })).toBeNull();
+    fireEvent.keyDown(buscador, { key: "Enter" });
+    expect(onElegir).toHaveBeenCalledWith(socia);
+  });
+
+  it("el vendedor ve una sola lista, sin grupos", () => {
+    abrir();
+    expect(screen.queryByRole("list", { name: "Usuarios de la app" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Vendedores de SgHermes" })).toBeNull();
+  });
+
   it("con otro cajero elegido el botón lo dice", () => {
     render(
       <SelectorCajero
