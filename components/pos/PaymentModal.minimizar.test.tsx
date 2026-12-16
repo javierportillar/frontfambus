@@ -131,7 +131,8 @@ describe("PaymentModal · cobro minimizado", () => {
     act(() => pos().addItem(FILTRO, 1));
     const venta2 = pos().ventaActivaId;
     act(() => pos().openPaymentModal());
-    fireEvent.click(await screen.findByRole("button", { name: /Cobrar \$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Monto Exacto" }));
+    fireEvent.click(screen.getByRole("button", { name: /Cobrar \$/ }));
     await waitFor(() => expect(submitSale).toHaveBeenCalledTimes(1));
     expect(vi.mocked(submitSale).mock.calls[0]?.[0]).toMatchObject({
       items: [expect.objectContaining({ id: "FIL-2" })],

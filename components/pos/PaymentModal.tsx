@@ -194,7 +194,7 @@ export function PaymentModal({
 
   // Estado del pago
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>("EFECTIVO");
-  const [cashReceived, setCashReceived] = useState<number>(totals.total);
+  const [cashReceived, setCashReceived] = useState<number>(0);
   const [reference, setReference] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -269,7 +269,9 @@ export function PaymentModal({
   useEffect(() => {
     if (cobroAbierto) {
       setPaymentMode("UNA_FORMA");
-      setCashReceived(totals.total);
+      // Vacío (0): el cajero escribe lo que le dieron o suma billetes sin
+      // borrar nada. "Monto Exacto" pone el total.
+      setCashReceived(0);
       setSelectedMethod("EFECTIVO");
       setReference("");
       setErrorMessage(null);
@@ -2073,10 +2075,13 @@ export function PaymentModal({
                       type="button"
                       aria-pressed={isSelected}
                       onClick={() => {
-                        setSelectedMethod(m.id);
-                        if (m.id !== "EFECTIVO") {
+                        if (m.id === "EFECTIVO") {
+                          // Volver a efectivo desde otro método: vacío, como al abrir.
+                          if (selectedMethod !== "EFECTIVO") setCashReceived(0);
+                        } else {
                           setCashReceived(totals.total);
                         }
+                        setSelectedMethod(m.id);
                       }}
                       className={`pos-payment-method-option flex min-h-[5.5rem] flex-col items-center justify-center rounded-2xl border-2 p-3 text-center transition-all ${
                         isSelected

@@ -185,6 +185,14 @@ test.describe("POS · cobro minimizado", () => {
     await agregar(page, FILTRO.barcode, FILTRO.name);
     await page.getByRole("button", { name: /Cobrar.*\[F9\]/ }).click();
     await expect(cobro.getByText(/Venta 2 ·/)).toBeVisible();
+    // El efectivo recibido abre vacío y con el foco: se escribe sin borrar nada.
+    const efectivo = cobro.getByLabel("Efectivo Recibido (COP)");
+    await expect(efectivo).toHaveValue("");
+    await expect(efectivo).toBeFocused();
+    await expect(cobro.getByRole("button", { name: /^Cobrar/ })).toBeDisabled();
+    await shot(page, "2b-efectivo-vacio");
+    await page.keyboard.type("50000");
+    await expect(page.getByTestId("pos-payment-aviso")).toContainText(/Devolver \$\s?30\.000/);
     await cobro.getByRole("button", { name: /^Cobrar/ }).click();
     await expect.poll(() => ventas.length).toBe(1);
     expect(ventas[0]!.postDataJSON()).toMatchObject({
