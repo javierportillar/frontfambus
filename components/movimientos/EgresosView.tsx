@@ -26,6 +26,7 @@ import {
   rangoDoceMeses,
 } from "@/lib/egresos/presentacion";
 import { formatMoneyFull } from "@/lib/format/currency";
+import { formatoHora12 } from "@/lib/format/hora";
 import { Card } from "@/components/ui/Card";
 import { Stat } from "@/components/ui/Stat";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -462,7 +463,7 @@ function ComprobantesCard({
                       {e.documento}
                       <EstadoChip egreso={e} />
                     </p>
-                    <p className="text-xs text-text-muted">{e.fecha} {e.hora} · {e.tercero || e.nit}</p>
+                    <p className="text-xs text-text-muted">{e.fecha} {formatoHora12(e.hora)} · {e.tercero || e.nit}</p>
                     <p className="mt-0.5 break-words text-xs text-text-secondary">{e.concepto || e.nombre_cuenta}</p>
                   </div>
                   <span className={`shrink-0 text-sm font-semibold tabular-nums ${e.anulado ? "line-through" : ""}`}>
@@ -498,7 +499,7 @@ function ComprobantesCard({
                       className={`cursor-pointer border-b border-border hover:bg-surface-alt ${e.anulado ? "opacity-60" : ""}`}
                       onClick={() => alternar(e.documento)}
                     >
-                      <td className="whitespace-nowrap py-2 pr-3 tabular-nums">{e.fecha} <span className="text-text-muted">{e.hora}</span></td>
+                      <td className="whitespace-nowrap py-2 pr-3 tabular-nums">{e.fecha} <span className="text-text-muted">{formatoHora12(e.hora)}</span></td>
                       <td className="whitespace-nowrap py-2 pr-3">
                         <button
                           type="button"

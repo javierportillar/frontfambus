@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildAnnualSalesSeries,
+  ordenarFacturasRecientesPrimero,
   selectSalesDate,
   selectSalesMonth,
   syncSalesSelection,
@@ -157,5 +158,36 @@ describe("annual forecast series", () => {
 
     expect(rows.find((row) => row.monthKey === "2026-06")?.proj).toBeNull();
     expect(rows.filter((row) => row.proj !== null).map((row) => row.monthKey)).toEqual(["2026-07", "2026-08"]);
+  });
+});
+
+describe("ordenarFacturasRecientesPrimero", () => {
+  it("pone la última factura del día arriba y la primera abajo", () => {
+    const facturas = [
+      { doc: "1", hora: "08:10" },
+      { doc: "2", hora: "13:45" },
+      { doc: "3", hora: "09:30" },
+      { doc: "4", hora: "18:02" },
+    ];
+    expect(ordenarFacturasRecientesPrimero(facturas).map((f) => f.doc)).toEqual(["4", "2", "3", "1"]);
+  });
+
+  it("en el mismo minuto invierte el orden en que llegaron", () => {
+    const facturas = [
+      { doc: "10", hora: "14:35" },
+      { doc: "11", hora: "14:35" },
+      { doc: "12", hora: "14:35:59" },
+    ];
+    expect(ordenarFacturasRecientesPrimero(facturas).map((f) => f.doc)).toEqual(["12", "11", "10"]);
+  });
+
+  it("deja al final las facturas sin hora y no toca la lista original", () => {
+    const facturas = [
+      { doc: "a", hora: "" },
+      { doc: "b", hora: "07:00" },
+      { doc: "c", hora: "10:00" },
+    ];
+    expect(ordenarFacturasRecientesPrimero(facturas).map((f) => f.doc)).toEqual(["c", "b", "a"]);
+    expect(facturas.map((f) => f.doc)).toEqual(["a", "b", "c"]);
   });
 });
