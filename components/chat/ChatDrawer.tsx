@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuthStore } from "@/lib/auth/store";
 import { useVisualViewport } from "@/lib/hooks/useVisualViewport";
-import { archiveConversation, createConversation, listConversations, listMessages, normalizeChatMessage, sendChatMessage, type ChatMessage, type Conversation } from "@/lib/api/chat";
+import { archiveConversation, createConversation, listConversations, listMessages, normalizeChatMessage, sendChatMessage, type AnswerFeedback, type ChatMessage, type Conversation } from "@/lib/api/chat";
 import { AssistantMessage } from "./AssistantMessage";
+import { AnswerFeedbackBar } from "./AnswerFeedbackBar";
 import type { AccessContext } from "@/lib/auth/access";
 
 const MAX_TURNS = 20;
@@ -224,6 +225,13 @@ export function ChatDrawer({ open, onClose }: { open: boolean; onClose: () => vo
       region.scrollHeight - region.scrollTop - region.clientHeight < 80;
   }, []);
 
+  // La calificación queda en el mensaje: al cerrar y reabrir el drawer se ve igual.
+  const handleFeedbackSaved = useCallback((answerId: string, feedback: AnswerFeedback) => {
+    setMessages((prev) => prev.map((message) => (
+      message.answer_id === answerId ? { ...message, feedback } : message
+    )));
+  }, []);
+
   const trapDialogFocus = useCallback((event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Tab") return;
     const drawer = drawerRef.current;
@@ -379,6 +387,8 @@ export function ChatDrawer({ open, onClose }: { open: boolean; onClose: () => vo
           freshness: reply.freshness,
           entity_refs: reply.entity_refs,
           attachments: reply.attachments,
+          answer_id: reply.answer_id,
+          feedback: null,
         },
       ]);
       void refreshConversations();
@@ -509,7 +519,7 @@ export function ChatDrawer({ open, onClose }: { open: boolean; onClose: () => vo
             {messages.length === 0 && <p className="py-12 text-center text-sm text-text-muted">Preguntá por ventas, stock, productos dormidos o inventario.</p>}
             {messages.map((message) => (
               <div key={message.id} className={`flex w-full max-w-full min-w-0 ${message.role === "user" ? "justify-end" : "justify-start"}`}>
-                {message.role === "assistant" ? <AssistantMessage message={message} context={accessContext} /> : <div className="min-w-0 max-w-[90%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-fg"><p className="whitespace-pre-wrap break-words leading-relaxed">{message.content}</p></div>}
+                {message.role === "assistant" ? <div className="flex w-full max-w-full min-w-0 flex-col items-stretch"><AssistantMessage message={message} context={accessContext} /><AnswerFeedbackBar answerId={message.answer_id} feedback={message.feedback} onSaved={handleFeedbackSaved} /></div> : <div className="min-w-0 max-w-[90%] rounded-xl bg-primary px-3 py-2 text-sm text-primary-fg"><p className="whitespace-pre-wrap break-words leading-relaxed">{message.content}</p></div>}
               </div>
             ))}
             {loading && (
