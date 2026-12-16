@@ -9,6 +9,7 @@ import {
   listMessages,
   normalizeChatMessage,
   sendChatMessage,
+  type AnswerFeedback,
   type ChatMessage,
   type Conversation,
 } from "@/lib/api/chat";
@@ -17,6 +18,7 @@ import { useAuthStore } from "@/lib/auth/store";
 import { getTenantDisplay } from "@/lib/tenant/config";
 import { LogoMark } from "@/components/Logo";
 import { AssistantMessage } from "@/components/chat/AssistantMessage";
+import { AnswerFeedbackBar } from "@/components/chat/AnswerFeedbackBar";
 import type { AccessContext } from "@/lib/auth/access";
 
 const MAX_TURNS = 20;
@@ -324,6 +326,8 @@ export default function ChatPage(): JSX.Element {
           freshness: reply.freshness,
           entity_refs: reply.entity_refs,
           attachments: reply.attachments,
+          answer_id: reply.answer_id,
+          feedback: null,
         },
       ]);
       void refreshConversations();
@@ -370,6 +374,12 @@ export default function ChatPage(): JSX.Element {
       });
       setMobileHistoryOpen(false);
     }
+  }, []);
+
+  const handleFeedbackSaved = useCallback((answerId: string, feedback: AnswerFeedback) => {
+    setMessages((previous) => previous.map((message) => (
+      message.answer_id === answerId ? { ...message, feedback } : message
+    )));
   }, []);
 
   const turnCount = messages.filter((message) => message.role === "user").length;
@@ -540,6 +550,7 @@ export default function ChatPage(): JSX.Element {
                     <div className="flex w-full max-w-full min-w-0 flex-col items-stretch">
                       <AssistantMessage message={message} context={accessContext} />
                       <MessageTime message={message} />
+                      <AnswerFeedbackBar answerId={message.answer_id} feedback={message.feedback} onSaved={handleFeedbackSaved} />
                     </div>
                   ) : (
                     <div className="min-w-0 max-w-[88%] rounded-2xl bg-primary px-4 py-3 text-sm text-primary-fg shadow-sm">

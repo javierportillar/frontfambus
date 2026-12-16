@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { displayContent, getStatusDescription, isAttachmentExpired } from "@/lib/api/chatView";
-import { listConversations, listMessages, type ChatMessage, type Conversation } from "@/lib/api/chat";
+import { createConversation, listConversations, listMessages, sendAnswerFeedback, sendChatMessage, type ChatMessage, type Conversation } from "@/lib/api/chat";
 import { canAccessAssistantDomain, isSafeServerHref } from "@/lib/auth/access";
 
 const { authState } = vi.hoisted(() => ({
@@ -37,6 +37,7 @@ vi.mock("@/lib/api/chat", async () => {
     listMessages: vi.fn().mockResolvedValue([]),
     createConversation: vi.fn(),
     sendChatMessage: vi.fn(),
+    sendAnswerFeedback: vi.fn(),
     archiveConversation: vi.fn(),
   };
 });
@@ -188,5 +189,92 @@ describe("chat drawer contract states", () => {
       expect(screen.getByText("Latest message in second thread")).toBeInTheDocument();
       expect(screen.queryByText("Late message from first thread")).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("chat drawer answer rating", () => {
+  const conversation: Conversation = {
+    id: "conv-rated",
+    tenant_id: "motoshop",
+    user_id: "admin",
+    title: "Ventas calificadas",
+    status: "active",
+    created_at: "2026-09-15T10:00:00Z",
+    updated_at: "2026-09-15T10:00:00Z",
+    last_message_at: "2026-09-15T10:00:00Z",
+    message_count: 3,
+  };
+  const historyMessage = (overrides: Partial<ChatMessage>): ChatMessage => ({
+    id: "m",
+    conversation_id: "conv-rated",
+    role: "assistant",
+    content: "",
+    created_at: "2026-09-15T10:00:00Z",
+    tenant_id: "motoshop",
+    status: "complete",
+    tools_used: [],
+    sources: [],
+    freshness: [],
+    entity_refs: [],
+    attachments: [],
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    vi.mocked(sendAnswerFeedback).mockReset();
+  });
+
+  it("rates only assistant answers with an answer_id and preselects the server feedback", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listConversations).mockResolvedValue([conversation]);
+    vi.mocked(listMessages).mockResolvedValue([
+      historyMessage({ id: "u1", role: "user", content: "¿Cómo van las ventas?" }),
+      historyMessage({ id: "a1", content: "Respuesta calificada", answer_id: "ans-history", feedback: { rating: "down", reason: "lenta" } }),
+      historyMessage({ id: "a2", content: "Respuesta vieja sin id", answer_id: null, feedback: null }),
+    ]);
+    render(<ChatDrawer open onClose={vi.fn()} />);
+
+    await user.click(await screen.findByRole("button", { name: "Ventas calificadas" }));
+    expect(await screen.findByText("Respuesta vieja sin id")).toBeInTheDocument();
+
+    expect(screen.getAllByRole("button", { name: "Respuesta útil" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Respuesta no útil" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Respuesta no útil" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Respuesta útil" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("rates a fresh answer and keeps the rating after closing and reopening the drawer", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listConversations).mockResolvedValue([]);
+    vi.mocked(createConversation).mockResolvedValueOnce({ ...conversation, id: "conv-new", title: "Nueva" });
+    vi.mocked(sendChatMessage).mockResolvedValueOnce({
+      status: "complete",
+      tenant_id: "motoshop",
+      text: "Vendiste 12 filtros.",
+      conversation_id: "conv-new",
+      turn_count: 1,
+      tools_used: [],
+      sources: [],
+      freshness: [],
+      entity_refs: [],
+      attachments: [],
+      answer_id: "ans-new",
+    });
+    vi.mocked(sendAnswerFeedback).mockResolvedValueOnce({ status: "ok", answer_id: "ans-new", rating: "up" });
+    const view = render(<ChatDrawer open onClose={vi.fn()} />);
+
+    await user.type(screen.getByRole("textbox", { name: "Pregunta al asistente" }), "¿Cuántos filtros vendí?");
+    await user.click(screen.getByRole("button", { name: "Enviar" }));
+    expect(await screen.findByText("Vendiste 12 filtros.")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Respuesta útil" }));
+    expect(sendAnswerFeedback).toHaveBeenCalledWith("ans-new", expect.objectContaining({ rating: "up" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Respuesta útil" })).toHaveAttribute("aria-pressed", "true"));
+
+    view.rerender(<ChatDrawer open={false} onClose={vi.fn()} />);
+    view.rerender(<ChatDrawer open onClose={vi.fn()} />);
+    expect(await screen.findByText("Vendiste 12 filtros.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Respuesta útil" })).toHaveAttribute("aria-pressed", "true");
   });
 });
