@@ -689,3 +689,93 @@ describe("Proxy route · corte del nodo del negocio", () => {
     expect(res.headers.get("x-backend-source")).toBe("motoshop-local");
   });
 });
+
+describe("Proxy route · descarga de reportes del asistente", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const ruta = ["reports", "download", "rep_262a8601677d"];
+
+  function respuestaPorNodo(tieneArchivo: string, otros: number = 404) {
+    return vi.fn<typeof fetch>(async (url) => {
+      if (String(url).startsWith(tieneArchivo)) {
+        return new Response(new Uint8Array([80, 75, 3, 4]), {
+          status: 200,
+          headers: {
+            "content-type": XLSX,
+            "content-disposition": 'attachment; filename="proveedores.xlsx"',
+          },
+        });
+      }
+      return new Response(JSON.stringify({ detail: "Reporte no encontrado o expirado" }), {
+        status: otros,
+        headers: { "content-type": "application/json" },
+      });
+    });
+  }
+
+  it("si la PC del negocio no tiene el archivo, lo busca en el primario (donde respondió el chat)", async () => {
+    const fetchMock = respuestaPorNodo(API_BASE);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const req = new NextRequest("http://localhost/api/reports/download/rep_262a8601677d", {
+      headers: { cookie: "motoshop_token=t; motoshop_tenant=motoshop" },
+    });
+    const res = await GET(req, { params: { path: ruta } });
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe(XLSX);
+    expect(res.headers.get("content-disposition")).toContain("proveedores.xlsx");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([80, 75, 3, 4]));
+    const llamadas = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(llamadas[0]).toBe(`${MOTOSHOP_LOCAL_BASE}/api/reports/download/rep_262a8601677d`);
+    expect(llamadas[1]).toBe(`${API_BASE}/api/reports/download/rep_262a8601677d`);
+    const init = fetchMock.mock.calls[1]?.[1] as RequestInit | undefined;
+    expect((init?.headers as Headers).get("Authorization")).toBe("Bearer t");
+  });
+
+  it("si la PC del negocio tiene el archivo, no despierta al primario", async () => {
+    const fetchMock = respuestaPorNodo(MOTOSHOP_LOCAL_BASE);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const req = new NextRequest("http://localhost/api/reports/download/rep_262a8601677d", {
+      headers: { "x-tenant": "motoshop" },
+    });
+    const res = await GET(req, { params: { path: ruta } });
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(res.headers.get("x-backend-source")).toBe("motoshop-local");
+  });
+
+  it("un 401 del nodo que tiene el archivo es definitivo", async () => {
+    const fetchMock = respuestaPorNodo("https://ninguno.invalid", 401);
+    vi.stubGlobal("fetch", fetchMock);
+
+    const req = new NextRequest("http://localhost/api/reports/download/rep_262a8601677d", {
+      headers: { "x-tenant": "masvital" },
+    });
+    const res = await GET(req, { params: { path: ruta } });
+
+    expect(res.status).toBe(401);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain(MASVITAL_LOCAL_BASE);
+  });
+
+  it("si ningún nodo lo tiene devuelve 404 tras probarlos todos", async () => {
+    const fetchMock = respuestaPorNodo("https://ninguno.invalid");
+    vi.stubGlobal("fetch", fetchMock);
+
+    const req = new NextRequest("http://localhost/api/reports/download/rep_262a8601677d", {
+      headers: { "x-tenant": "motoshop" },
+    });
+    const res = await GET(req, { params: { path: ruta } });
+
+    expect(res.status).toBe(404);
+    const probados = new Set(fetchMock.mock.calls.map(([url]) => new URL(String(url)).origin));
+    expect(probados.has(new URL(MOTOSHOP_LOCAL_BASE).origin)).toBe(true);
+    expect(probados.has(new URL(API_BASE).origin)).toBe(true);
+  });
+});

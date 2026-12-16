@@ -414,6 +414,60 @@ export async function fetchFromBase(
 }
 
 /**
+ * Nodos donde buscar un reporte del asistente: primero la PC del negocio (si
+ * no lo tiene, contesta 404 enseguida y no despierta a Render), después el
+ * orden del cascade, que es por donde pasó el chat que lo generó.
+ */
+export function resolveReportHolderOrder(tenant: string | null): string[] {
+  const nodo = resolveTenantNodeBase(tenant);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const base of [...(nodo ? [nodo] : []), ...resolveFailoverCandidateOrder(tenant)]) {
+    const normalized = normalizeBaseForMatch(base);
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    result.push(base);
+  }
+  return result;
+}
+
+/**
+ * Descarga de un reporte del asistente. El archivo queda en el disco del nodo
+ * que respondió el chat, y el chat va por el cascade (primario primero), así
+ * que puede estar en Render o en una PC. Se prueba cada nodo y se sigue con el
+ * próximo cuando contesta 404 (no lo tiene), 5xx o no responde. Un 401 o 403
+ * es definitivo: ese nodo tiene el archivo y rechaza el acceso.
+ */
+export async function fetchReportFromHolder(
+  tenant: string | null,
+  pathAndQuery: string,
+  init: RequestInit,
+  timeoutMs = 15_000,
+): Promise<DetailedFailoverResult> {
+  let last: DetailedFailoverResult | null = null;
+  let lastError: unknown = null;
+  for (const base of resolveReportHolderOrder(tenant)) {
+    let response: Response;
+    try {
+      response = await fetchFromBase(base, pathAndQuery, init, timeoutMs);
+    } catch (error) {
+      lastError = error;
+      continue;
+    }
+    const result: DetailedFailoverResult = {
+      response,
+      base,
+      isFallback: normalizeBaseForMatch(base) !== normalizeBaseForMatch(PRIMARY_API_BASE),
+    };
+    if (response.status !== 404 && response.status < 500) return result;
+    if (last) await last.response.body?.cancel().catch(() => undefined);
+    last = result;
+  }
+  if (last) return last;
+  throw lastError ?? new Error("Ningún nodo configurado para descargar el reporte");
+}
+
+/**
  * ¿El 5xx del nodo es un error de la aplicación (JSON con `detail`) y no un
  * "nodo caído" (HTML del túnel o del primario)?
  *

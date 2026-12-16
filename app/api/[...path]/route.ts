@@ -3,6 +3,7 @@ import {
   bankNodeBaseForLabel,
   bankNodeLabelForBase,
   fetchFromBase,
+  fetchReportFromHolder,
   fetchWithFailoverDetailed,
   resolveDistinctFailoverBase,
   resolveTenantNodeBase,
@@ -27,6 +28,12 @@ const POS_CUSTOMERS_PATH = "/api/pos/customers";
  * nube ni a la PC del otro negocio.
  */
 const POS_VENTAS_ABIERTAS_PATH = /^\/api\/pos\/ventas-abiertas(\/.*)?$/;
+/**
+ * Reportes del asistente: el archivo vive en el disco del nodo que respondió
+ * el chat (Render o una PC). La lectura fija a la PC del negocio devolvía su
+ * 404 aunque el archivo estuviera en Render: el Excel nunca se descargaba.
+ */
+const REPORT_DOWNLOAD_PATH = /^\/api\/reports\/download\/[^/]+$/;
 /**
  * Internal header used by the bank client for its single unpinned fallback: the
  * proxy must pick a base distinct from the pinned node that just failed.
@@ -128,6 +135,8 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
         ERP_TERCERO_WRITE_PATH.test(pathname)) ||
       (req.method === "POST" && pathname === POS_CUSTOMERS_PATH);
     const isBankJobPoll = req.method === "GET" && BANK_JOB_PATH.test(pathname);
+    const esDescargaReporte =
+      req.method === "GET" && REPORT_DOWNLOAD_PATH.test(pathname);
     const esVentaPos = req.method === "POST" && pathname === "/api/pos/sales";
     const esVentaEnEspera = POS_VENTAS_ABIERTAS_PATH.test(pathname);
     // Nodo del negocio para lecturas (métricas, catálogo, listas) y para
@@ -135,7 +144,7 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
     // 503 previo solo agrega latencia antes de caer al nodo local del tenant.
     const nodoBancoPropio = isBankCreate ? resolveTenantNodeBase(tenant) : null;
     const nodoLectura =
-      req.method === "GET" && !isBankJobPoll
+      req.method === "GET" && !isBankJobPoll && !esDescargaReporte
         ? resolveTenantNodeBase(tenant)
         : isBankCreate
           ? null
@@ -246,6 +255,11 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
       }
       isFallback = true;
       base = nodoPropio;
+    } else if (esDescargaReporte) {
+      const detailed = await fetchReportFromHolder(tenant, pathAndQuery, init);
+      resp = detailed.response;
+      isFallback = detailed.isFallback;
+      base = detailed.base;
     } else if (nodoLectura) {
       // Lecturas: primero el nodo del negocio. El primario (Render) queda como
       // ÚLTIMO recurso, no como primero: estaba caído y cada request pagaba su
