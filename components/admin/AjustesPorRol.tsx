@@ -50,6 +50,7 @@ export function AjustesPorRol(): JSX.Element {
       <p className="mb-3 text-sm text-text-muted">
         Quien no ve el margen encuentra en Ventas sólo los valores de venta: sin costo,
         ganancia ni margen. Aplica a todos los usuarios de ese rol. El admin siempre lo ve.
+        Mientras no lo cambies, Gerencia lo ve y los vendedores no.
       </p>
 
       {isLoading && !data ? (
