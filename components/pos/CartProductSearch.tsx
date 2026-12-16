@@ -25,11 +25,16 @@ const PAUSA_PARA_ABRIR_MS = 180;
  * - Enter con un código exacto (pistola o teclado) agrega sin abrir el modal.
  *   Si el código está en la copia local del catálogo entra al instante, sin
  *   esperar a la PC (ver `lib/pos/catalogo.ts`).
+ * - Enter con el campo vacío cobra, igual que F9, si hay productos en el
+ *   carrito (la pistola y lo tecleado siempre llegan con texto, así que no
+ *   se confunden). Con el carrito vacío abre el catálogo.
  * - ↓ o el botón F7 abren el catálogo completo.
  */
 export function CartProductSearch({ tenant }: CartProductSearchProps): JSX.Element {
   const openSearchModal = usePOSStore((s) => s.openSearchModal);
+  const openPaymentModal = usePOSStore((s) => s.openPaymentModal);
   const addItem = usePOSStore((s) => s.addItem);
+  const hayProductos = usePOSStore((s) => s.cart.length > 0);
 
   const [value, setValue] = useState("");
   const [buscando, setBuscando] = useState(false);
@@ -64,11 +69,17 @@ export function CartProductSearch({ tenant }: CartProductSearchProps): JSX.Eleme
     setValue("");
   }
 
-  async function handleEnter(): Promise<void> {
+  async function handleEnter(repetido: boolean): Promise<void> {
     cancelarApertura();
     const consulta = value.trim();
     if (!consulta) {
-      abrirModal("");
+      // Enter sostenido tras agregar un producto no debe cobrar por accidente.
+      if (repetido) return;
+      if (usePOSStore.getState().cart.length > 0) {
+        openPaymentModal();
+      } else {
+        abrirModal("");
+      }
       return;
     }
 
@@ -146,7 +157,7 @@ export function CartProductSearch({ tenant }: CartProductSearchProps): JSX.Eleme
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              void handleEnter();
+              void handleEnter(e.repeat);
             } else if (e.key === "ArrowDown") {
               e.preventDefault();
               abrirModal(value);
@@ -156,7 +167,11 @@ export function CartProductSearch({ tenant }: CartProductSearchProps): JSX.Eleme
               setValue("");
             }
           }}
-          placeholder="Nombre, referencia o código de barras…"
+          placeholder={
+            hayProductos
+              ? "Otro producto… o Enter para cobrar"
+              : "Nombre, referencia o código de barras…"
+          }
           className="h-11 w-full rounded-xl border border-border bg-surface-alt pl-10 pr-12 text-sm sm:pr-32 font-medium text-text-primary shadow-inner placeholder:text-text-muted focus:border-primary focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20"
         />
         <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
