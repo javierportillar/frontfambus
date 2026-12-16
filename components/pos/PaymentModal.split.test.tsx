@@ -88,6 +88,62 @@ beforeEach(() => {
   usePOSStore.setState({ isPaymentModalOpen: false, cart: [], lastSale: null, isReceiptOpen: false });
 });
 
+describe("PaymentModal · efectivo recibido", () => {
+  function efectivoRecibido(): HTMLInputElement {
+    return screen.getByLabelText("Efectivo Recibido (COP)") as HTMLInputElement;
+  }
+
+  it("abre vacío (0) y no cobra hasta que se indique el efectivo", () => {
+    abrirModal();
+    render(<PaymentModal />);
+
+    expect(efectivoRecibido().value).toBe("");
+    expect(efectivoRecibido().placeholder).toBe("0");
+    expect(botonCobrar()).toBeDisabled();
+    expect(screen.getByTestId("pos-payment-aviso").textContent).toMatch(/Faltan \$\s?476\.000 de efectivo/);
+  });
+
+  it("lo escrito queda tal cual y calcula el cambio", async () => {
+    abrirModal();
+    render(<PaymentModal />);
+
+    fireEvent.change(efectivoRecibido(), { target: { value: "500000" } });
+
+    expect(efectivoRecibido().value).toBe("500000");
+    expect(botonCobrar()).toBeEnabled();
+    fireEvent.click(botonCobrar());
+    await waitFor(() => expect(submitSale).toHaveBeenCalledTimes(1));
+    const venta = vi.mocked(submitSale).mock.calls[0]?.[0];
+    expect(venta?.cashReceived).toBe(500000);
+    expect(venta?.changeGiven).toBe(24000);
+  });
+
+  it("los billetes suman desde cero y Monto Exacto pone el total", () => {
+    abrirModal();
+    render(<PaymentModal />);
+
+    fireEvent.click(screen.getByRole("button", { name: /\+\$\s?100\.000/ }));
+    fireEvent.click(screen.getByRole("button", { name: /\+\$\s?50\.000/ }));
+    expect(efectivoRecibido().value).toBe("150000");
+
+    fireEvent.click(screen.getByRole("button", { name: "Monto Exacto" }));
+    expect(efectivoRecibido().value).toBe("476000");
+    expect(botonCobrar()).toBeEnabled();
+  });
+
+  it("al volver a Efectivo desde otro método queda vacío otra vez", () => {
+    abrirModal();
+    render(<PaymentModal />);
+
+    fireEvent.change(efectivoRecibido(), { target: { value: "500000" } });
+    const metodos = screen.getByRole("group", { name: "Método de pago" });
+    fireEvent.click(within(metodos).getByRole("button", { name: /Datáfono/ }));
+    fireEvent.click(within(metodos).getByRole("button", { name: /Efectivo/ }));
+
+    expect(efectivoRecibido().value).toBe("");
+  });
+});
+
 describe("PaymentModal · tipo de comprobante", () => {
   it("sólo deja elegir Ticket Tirilla POS", () => {
     abrirModal();
