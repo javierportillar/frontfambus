@@ -200,7 +200,15 @@ export interface SalePayload {
   cashReceived: number;
   changeGiven: number;
   sessionId?: string;
+  /** Nombre que imprime la tirilla; tras facturar, el que devolvió la PC. */
   cashier: string;
+  /**
+   * NIT de SgHermes del cajero elegido en la caja. La PC lo valida y lo deja
+   * como vendedor y operador de la factura. Sin él, el usuario con sesión.
+   */
+  cajero_nit?: string;
+  /** Usuario con sesión cuando se eligió otro cajero (no viaja al ERP). */
+  cajeroSesion?: string;
   tenant: string;
   createdAt: string;
   status: "COMPLETED" | "PENDING_SYNC" | "CANCELLED";

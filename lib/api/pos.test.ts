@@ -143,6 +143,56 @@ describe("submitSale · rechazo del servidor", () => {
   });
 });
 
+describe("submitSale · cajero de la factura", () => {
+  const CON_CAJERO = {
+    ...VENTA,
+    cashier: "PAOLA ANDREA OTEGA E",
+    cajero_nit: "59678982",
+    cajeroSesion: "JAVIER PORTILLA ROSERO",
+  } as SalePayload;
+
+  it("manda el NIT del cajero elegido en el cuerpo de la venta", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(respuesta(201, { success: true, numfven: 1, prefven: "FVP" }));
+
+    await submitSale(CON_CAJERO);
+
+    const [, init] = vi.mocked(apiFetch).mock.calls[0] ?? [];
+    const cuerpo = JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>;
+    expect(cuerpo.cajero_nit).toBe("59678982");
+  });
+
+  it("la tirilla imprime el cajero que quedó en la factura", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(
+      respuesta(201, {
+        success: true,
+        numfven: 1,
+        prefven: "FVP",
+        cajero: { nit: "59678982", nombre: "PAOLA ANDREA OTEGA", elegido: true },
+      }),
+    );
+
+    const result = await submitSale(CON_CAJERO);
+
+    expect(result.sale.cashier).toBe("PAOLA ANDREA OTEGA");
+  });
+
+  it("una PC con el backend anterior factura con el usuario: la tirilla también", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(respuesta(201, { success: true, numfven: 1, prefven: "FVP" }));
+
+    const result = await submitSale(CON_CAJERO);
+
+    expect(result.sale.cashier).toBe("JAVIER PORTILLA ROSERO");
+  });
+
+  it("sin cajero elegido el nombre de la venta no cambia", async () => {
+    vi.mocked(apiFetch).mockResolvedValue(respuesta(201, { success: true, numfven: 1, prefven: "FVP" }));
+
+    const result = await submitSale(VENTA);
+
+    expect(result.sale.cashier).toBe("javier");
+  });
+});
+
 describe("cola de pendientes · acciones por venta", () => {
   /** Deja una venta en la cola como lo haría un POST fallido. */
   async function encolar(): Promise<void> {

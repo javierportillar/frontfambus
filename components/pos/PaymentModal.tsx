@@ -51,6 +51,13 @@ import { useToastOptional } from "@/lib/ui/Toast";
 interface PaymentModalProps {
   tenant?: string;
   cashierName?: string;
+  /**
+   * NIT del cajero elegido en la caja (`cajero_nit`); sin él, la venta sale
+   * con el usuario con sesión.
+   */
+  cajeroNit?: string | null;
+  /** Nombre del usuario con sesión, por si la PC no aplica el cajero elegido. */
+  cajeroSesion?: string;
   onSaleComplete?: (sale: SalePayload) => void;
   /**
    * Venta que cobra este diálogo. Con `ventaId` el cobro se puede minimizar:
@@ -150,6 +157,8 @@ const formatoCantidad = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 
 export function PaymentModal({
   tenant = "motoshop",
   cashierName = "Cajero Principal",
+  cajeroNit = null,
+  cajeroSesion,
   onSaleComplete,
   ventaId: ventaIdFijo,
 }: PaymentModalProps): JSX.Element | null {
@@ -928,6 +937,8 @@ export function PaymentModal({
       changeGiven: effectiveChange,
       sessionId: session?.id,
       cashier: cashierName,
+      // Cajero elegido en la caja: la PC lo valida y lo deja en la factura.
+      ...(cajeroNit ? { cajero_nit: cajeroNit, cajeroSesion } : {}),
       tenant,
       createdAt: new Date().toISOString(),
       status: "COMPLETED",
