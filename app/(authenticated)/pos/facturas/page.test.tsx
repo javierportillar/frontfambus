@@ -117,6 +117,34 @@ describe("Facturas del POS · respaldo de la nube", () => {
     expect(screen.queryByTestId("aviso-respaldo")).not.toBeInTheDocument();
   });
 
+  it("con otro cajero elegido muestra el cajero y quién registró la venta", async () => {
+    vi.mocked(posApi.consultarVentasPOS).mockResolvedValue({
+      ventas: [
+        {
+          ...VENTA,
+          origen: "POS web",
+          cajero: "PAOLA ANDREA OTEGA E",
+          registro: "JAVIER PORTILLA ROSERO",
+          caja: "C1",
+        },
+        { ...VENTA, numfven: "4860", documento: "FVP4860", origen: "POS web", cajero: "javier" },
+      ],
+      fuente: "en_vivo",
+      respaldo: null,
+    });
+
+    render(pagina());
+
+    // Sin cambio de cajero no aparece «Registró».
+    fireEvent.click(await screen.findByText("FVP4860"));
+    expect(await screen.findByText("javier")).toBeInTheDocument();
+    expect(screen.queryByText(/Registró:/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("FVP4859"));
+    expect(await screen.findByText("PAOLA ANDREA OTEGA E")).toBeInTheDocument();
+    expect(screen.getByText("Registró: JAVIER PORTILLA ROSERO")).toBeInTheDocument();
+  });
+
   it("en vivo lista también las facturas de SgHermes, con su origen", async () => {
     vi.mocked(posApi.consultarVentasPOS).mockResolvedValue({
       ventas: [

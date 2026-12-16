@@ -308,6 +308,11 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
                         <div>
                           <span className="text-text-muted">Cajero:</span>{" "}
                           <strong>{venta.cajero || "—"}</strong>
+                          {venta.registro ? (
+                            <span className="block text-[11px] text-text-muted">
+                              Registró: {venta.registro}
+                            </span>
+                          ) : null}
                         </div>
                         <div>
                           <span className="text-text-muted">Caja:</span>{" "}

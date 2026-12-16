@@ -365,6 +365,8 @@ interface PosSaleResponse {
   totals?: PosSaleTotalsResponse | null;
   createdAt?: string | null;
   fecfven?: string | null;
+  /** Cajero que quedó en la factura (backend desde 2026-12-16). */
+  cajero?: { nit?: string | null; nombre?: string | null; elegido?: boolean } | null;
 }
 
 function toFiniteNumber(
@@ -422,6 +424,16 @@ function applyInvoiceIdentity(sale: SalePayload, body: PosSaleResponse | null): 
   const codcaj = body?.codcaj != null ? String(body.codcaj).trim() : "";
   if (codcaj) {
     sale.codcaj = codcaj;
+  }
+
+  // La tirilla imprime el cajero que quedó en la factura. Una PC que todavía
+  // no sabe de cajeros elegidos factura con el usuario con sesión.
+  const cajeroFactura =
+    typeof body?.cajero?.nombre === "string" ? body.cajero.nombre.trim() : "";
+  if (cajeroFactura) {
+    sale.cashier = cajeroFactura;
+  } else if (sale.cajero_nit && sale.cajeroSesion) {
+    sale.cashier = sale.cajeroSesion;
   }
 
   const serverCreatedAt =
@@ -661,6 +673,11 @@ export interface VentaPOS {
   total: string;
   estado: string;
   cajero: string;
+  /**
+   * Usuario con sesión que registró la venta, sólo cuando la caja eligió
+   * otro cajero (backend desde 2026-12-16; antes no viene).
+   */
+  registro?: string | null;
   anulada: boolean;
   fecha_anulacion?: string | null;
   /** `null` en el respaldo de la nube: ahí no se sabe si vino del POS web. */

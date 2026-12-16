@@ -21,6 +21,8 @@ import { AvisosVentasCompartidas } from "@/components/pos/AvisosVentasCompartida
 import { VentasDeOtrasCajas } from "@/components/pos/VentasDeOtrasCajas";
 import { useCatalogoPOS } from "@/lib/pos/catalogo";
 import { useVentasGuardadas } from "@/lib/pos/ventasGuardadas";
+import { useCajeroVenta } from "@/lib/pos/cajero";
+import { SelectorCajero } from "@/components/pos/SelectorCajero";
 import { documentoHabilitado } from "@/lib/pos/types";
 import type { PaymentEntry, SalePayload } from "@/lib/pos/types";
 
@@ -31,7 +33,10 @@ export default function POSPage(): JSX.Element {
   const user = useAuthStore((s) => s.user);
   const displayName = useAuthStore((s) => s.displayName);
   const setDisplayName = useAuthStore((s) => s.setDisplayName);
-  const cashierName = displayName?.trim() || user || "Cajero Principal";
+  const nombreUsuario = displayName?.trim() || user || "Cajero Principal";
+  // Cajero de la venta: el usuario con sesión o el que se eligió en esta caja.
+  const cajeroVenta = useCajeroVenta(currentTenant, user, nombreUsuario);
+  const cashierName = cajeroVenta.cajero.nombre;
 
   const setTenant = usePOSStore((s) => s.setTenant);
 
@@ -315,9 +320,14 @@ export default function POSPage(): JSX.Element {
           <div className="mb-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-1 border-b border-border">
             <VentasAbiertas />
             {/* En pantallas angostas el espacio es de las pestañas. */}
-            <p className="hidden pb-2 text-xs text-text-muted sm:block">
-              Cajero: <span className="font-semibold text-text-secondary">{cashierName}</span>
-            </p>
+            <div className="hidden sm:block">
+              <SelectorCajero
+                cajero={cajeroVenta.cajero}
+                lista={cajeroVenta.lista}
+                nombreUsuario={nombreUsuario}
+                onElegir={cajeroVenta.elegir}
+              />
+            </div>
           </div>
 
           {/* Cobros abiertos. El de la venta visible es el diálogo de cobro;
@@ -333,6 +343,8 @@ export default function POSPage(): JSX.Element {
                 ventaId={id}
                 tenant={currentTenant}
                 cashierName={cashierName}
+                cajeroNit={cajeroVenta.cajero.nitElegido}
+                cajeroSesion={nombreUsuario}
                 onSaleComplete={() => {
                   // Cerrar la previsualización (si quedó abierta) al completar la venta.
                   setPreviewSale(null);
