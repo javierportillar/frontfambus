@@ -1,4 +1,27 @@
 import { shiftMonthISO } from "../date/business";
+import { minutosDelDia } from "../format/hora";
+
+/**
+ * Facturas de la más reciente a la más antigua. La hora viene sin segundos,
+ * así que dentro del mismo minuto se invierte el orden del servidor (que las
+ * entrega de la más antigua a la más reciente). Las que no traen hora van al
+ * final.
+ */
+export function ordenarFacturasRecientesPrimero<T extends { hora: string }>(
+  facturas: readonly T[],
+): T[] {
+  return facturas
+    .map((factura, indice) => ({ factura, indice, minutos: minutosDelDia(factura.hora) }))
+    .sort((a, b) => {
+      if (a.minutos !== b.minutos) {
+        if (a.minutos === null) return 1;
+        if (b.minutos === null) return -1;
+        return b.minutos - a.minutos;
+      }
+      return b.indice - a.indice;
+    })
+    .map(({ factura }) => factura);
+}
 
 export interface SalesSelectionState {
   scopeKey: string | null;

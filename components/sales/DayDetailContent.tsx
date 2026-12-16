@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ClipboardEvent as EventoCopiar } from "react";
 import { useRouter } from "next/navigation";
 import {
   useComprobantesFoto,
@@ -17,6 +17,13 @@ import {
   type ProductAbcMap,
 } from "@/lib/api/hooks";
 import { formatMoneyFull } from "@/lib/format/currency";
+import { etiquetaHora12, formatoHora12 } from "@/lib/format/hora";
+import { ordenarFacturasRecientesPrimero } from "@/lib/sales/movimientos";
+import {
+  copiarTablaAlPortapapeles,
+  ponerTablaEnEventoCopiar,
+  tablaFacturas,
+} from "@/lib/sales/facturasExcel";
 import { useVeMargen } from "@/lib/auth/margen";
 import { Card } from "@/components/ui/Card";
 import { Stat } from "@/components/ui/Stat";
@@ -61,7 +68,7 @@ function formatDateLong(iso: string): string {
 }
 
 function hourLabel(hour: number): string {
-  return `${String(hour).padStart(2, "0")}:00`;
+  return etiquetaHora12(hour);
 }
 
 export interface DayDetailContentProps {
@@ -92,10 +99,12 @@ export function DayDetailContent({
     );
   }, [detail.data, searchProducto]);
 
+  // La última factura ingresada arriba, la primera del día abajo.
   const facturasFiltradas = useMemo(() => {
     if (!invoices.data) return [];
-    if (!filterFormaPago) return invoices.data.invoices;
-    return invoices.data.invoices.filter((inv) =>
+    const recientesPrimero = ordenarFacturasRecientesPrimero(invoices.data.invoices);
+    if (!filterFormaPago) return recientesPrimero;
+    return recientesPrimero.filter((inv) =>
       invoiceIncludesFormaPago(inv, filterFormaPago),
     );
   }, [invoices.data, filterFormaPago]);
@@ -199,7 +208,7 @@ function DayContent({
   const fotosComprobante = useComprobantesFoto(invoices.data?.date ?? null);
   const ventasPOS = useVentasPOS(invoices.data?.date ?? null);
   const facturasAnuladas = useMemo(
-    () => (ventasPOS.data ?? []).filter((venta) => venta.anulada),
+    () => ordenarFacturasRecientesPrimero((ventasPOS.data ?? []).filter((venta) => venta.anulada)),
     [ventasPOS.data],
   );
   const mapaVerificadas = useMemo(() => {
@@ -216,6 +225,31 @@ function DayContent({
     }
     return set;
   }, [fotosComprobante.data]);
+
+  // Excel: las tarjetas son texto suelto y se pegaban en una sola columna.
+  const [copiadoExcel, setCopiadoExcel] = useState<"ok" | "error" | null>(null);
+  const copiarParaExcel = async (): Promise<void> => {
+    const ok = await copiarTablaAlPortapapeles(
+      tablaFacturas(facturasFiltradas, { conGanancia: veMargen }),
+    );
+    setCopiadoExcel(ok ? "ok" : "error");
+    window.setTimeout(() => setCopiadoExcel(null), 2500);
+  };
+  // Ctrl+C sobre varias facturas seleccionadas con el mouse: se copian como
+  // tabla (una fila por factura). Dentro de una sola factura se copia normal.
+  const copiarSeleccion = (evento: EventoCopiar<HTMLDivElement>): void => {
+    const seleccion = window.getSelection();
+    if (!seleccion || seleccion.isCollapsed) return;
+    const tocadas = new Set(
+      Array.from(evento.currentTarget.querySelectorAll<HTMLElement>("[data-factura]"))
+        .filter((tarjeta) => seleccion.containsNode(tarjeta, true))
+        .map((tarjeta) => tarjeta.dataset.factura),
+    );
+    if (tocadas.size < 2) return;
+    const filas = facturasFiltradas.filter((inv) => tocadas.has(claveFactura(inv)));
+    ponerTablaEnEventoCopiar(evento.clipboardData, tablaFacturas(filas, { conGanancia: veMargen }));
+    evento.preventDefault();
+  };
 
   const estampar = useCallback(
     (pedido: PedidoVerificacion, job: BankJob) => {
@@ -312,7 +346,7 @@ function DayContent({
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={detail.distribucion_horaria}>
               <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="hour" tickFormatter={(h: number) => hourLabel(h)} tick={{ fontSize: 10 }} stroke="#a3a3a3" />
+              <XAxis dataKey="hour" tickFormatter={(h: number) => etiquetaHora12(h, true)} tick={{ fontSize: 10 }} stroke="#a3a3a3" />
               <YAxis tick={{ fontSize: 10 }} stroke="#a3a3a3" tickFormatter={(v: number) => `$${(v / 1e6).toFixed(1)}M`} />
               <Tooltip
                 formatter={(value) => formatMoneyFull(Number(value))}
@@ -412,32 +446,46 @@ function DayContent({
                     {isRefreshing ? "Actualizando…" : "↻ Actualizar"}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => void copiarParaExcel()}
+                  disabled={facturasFiltradas.length === 0}
+                  title="Copia las facturas de la lista como tabla, lista para pegar en Excel"
+                  className="rounded-lg border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-text-secondary hover:bg-surface-alt disabled:opacity-50"
+                >
+                  {copiadoExcel === "ok"
+                    ? "✓ Copiado"
+                    : copiadoExcel === "error"
+                      ? "No se pudo copiar"
+                      : "Copiar para Excel"}
+                </button>
               </span>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2" onCopy={copiarSeleccion}>
               {facturasFiltradas.map((inv) => (
-                <InvoiceCard
-                  key={`${inv.cod_clase}-${inv.num_documento}`}
-                  invoice={inv}
-                  abcMap={abcMap}
-                  onProductClick={onProductClick}
-                  fechaDia={invoices.data?.date}
-                  onVerify={setVerificando}
-                  verificada={mapaVerificadas.get(claveFactura(inv)) ?? null}
-                  sesionVerificacion={cola.sesiones[claveFactura(inv)]}
-                  posicionEnCola={cola.posicion(claveFactura(inv))}
-                  tieneFoto={setFotosComprobante.has(claveFactura(inv))}
-                  onVerFoto={(venta) => {
-                    if (!invoices.data?.date) return;
-                    setFotoModalTarget({
-                      codClase: venta.cod_clase,
-                      numDocumento: venta.num_documento,
-                      fecha: invoices.data.date,
-                      label: `${venta.prefijo ?? ""}-${venta.num_documento}`,
-                    });
-                  }}
-                />
+                <div key={claveFactura(inv)} data-factura={claveFactura(inv)}>
+                  <InvoiceCard
+                    invoice={inv}
+                    abcMap={abcMap}
+                    onProductClick={onProductClick}
+                    fechaDia={invoices.data?.date}
+                    onVerify={setVerificando}
+                    verificada={mapaVerificadas.get(claveFactura(inv)) ?? null}
+                    sesionVerificacion={cola.sesiones[claveFactura(inv)]}
+                    posicionEnCola={cola.posicion(claveFactura(inv))}
+                    tieneFoto={setFotosComprobante.has(claveFactura(inv))}
+                    onVerFoto={(venta) => {
+                      if (!invoices.data?.date) return;
+                      setFotoModalTarget({
+                        codClase: venta.cod_clase,
+                        numDocumento: venta.num_documento,
+                        fecha: invoices.data.date,
+                        label: `${venta.prefijo ?? ""}-${venta.num_documento}`,
+                      });
+                    }}
+                  />
+                </div>
               ))}
             </div>
           </>
@@ -490,9 +538,9 @@ function DayContent({
                 key={`${venta.codclase}-${venta.numfven}`}
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-sm"
               >
+                <span className="min-w-[4.25rem] text-xs tabular-nums text-text-secondary">{formatoHora12(venta.hora)}</span>
                 <span className="font-bold text-rose-900">{venta.documento}</span>
                 <span className="text-xs text-rose-800">ANULADA</span>
-                <span className="text-xs text-text-secondary">{venta.hora}</span>
                 {venta.fecha_anulacion && (
                   <span className="text-xs text-rose-700">Anulada: {venta.fecha_anulacion.slice(0, 10)}</span>
                 )}
@@ -669,10 +717,10 @@ export function InvoiceCard({
       className="bg-surface-alt/30"
       header={
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="min-w-[4.25rem] text-xs tabular-nums text-text-muted">{formatoHora12(invoice.hora)}</span>
           <span className="text-sm font-semibold text-text-primary">
             {invoice.prefijo ?? ""}-{invoice.num_documento}
           </span>
-          <span className="text-xs text-text-muted">{invoice.hora}</span>
           <span className="text-xs text-text-secondary truncate max-w-[160px]">{invoice.cliente}</span>
           {tienePagoMixto ? (
             <div className="flex flex-wrap items-center gap-1">
