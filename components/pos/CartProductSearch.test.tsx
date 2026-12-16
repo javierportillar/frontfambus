@@ -41,6 +41,7 @@ describe("CartProductSearch", () => {
     vi.mocked(searchPOSProducts).mockClear();
     usePOSStore.getState().clearCart();
     usePOSStore.getState().closeSearchModal();
+    usePOSStore.getState().closePaymentModal();
     if (!HTMLDialogElement.prototype.showModal) {
       HTMLDialogElement.prototype.showModal = function () {
         this.setAttribute("open", "");
@@ -98,6 +99,53 @@ describe("CartProductSearch", () => {
     expect(screen.queryByText(/Buscando/)).toBeNull();
     expect(apiFetch).not.toHaveBeenCalled();
     expect(searchPOSProducts).not.toHaveBeenCalled();
+  });
+
+  it("Enter con el campo vacío y productos en el carrito cobra, igual que F9", () => {
+    usePOSStore.getState().addItem(PRODUCTOS[0]!, 1);
+    render(<CartProductSearch tenant="motoshop" />);
+    const input = screen.getByLabelText(/agregar producto/i);
+    expect((input as HTMLInputElement).placeholder).toMatch(/Enter para cobrar/);
+
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(usePOSStore.getState().isPaymentModalOpen).toBe(true);
+    expect(usePOSStore.getState().isSearchModalOpen).toBe(false);
+  });
+
+  it("Enter sostenido (repetición) con el campo vacío no cobra", () => {
+    usePOSStore.getState().addItem(PRODUCTOS[0]!, 1);
+    render(<CartProductSearch tenant="motoshop" />);
+    const input = screen.getByLabelText(/agregar producto/i);
+
+    fireEvent.keyDown(input, { key: "Enter", repeat: true });
+
+    expect(usePOSStore.getState().isPaymentModalOpen).toBe(false);
+  });
+
+  it("Enter con el campo vacío y el carrito vacío abre el catálogo, no el cobro", () => {
+    render(<CartProductSearch tenant="motoshop" />);
+    const input = screen.getByLabelText(/agregar producto/i);
+
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(usePOSStore.getState().isPaymentModalOpen).toBe(false);
+    expect(usePOSStore.getState().isSearchModalOpen).toBe(true);
+  });
+
+  it("después de agregar con la pistola, el siguiente Enter cobra", async () => {
+    render(<CartProductSearch tenant="motoshop" />);
+    const input = screen.getByLabelText(/agregar producto/i);
+
+    fireEvent.change(input, { target: { value: "770999888111" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => {
+      expect(usePOSStore.getState().cart).toHaveLength(1);
+    });
+    expect(usePOSStore.getState().isPaymentModalOpen).toBe(false);
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(usePOSStore.getState().isPaymentModalOpen).toBe(true);
   });
 
   it("al dejar de escribir abre la tabla de productos con lo escrito", async () => {
