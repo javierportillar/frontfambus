@@ -1851,6 +1851,16 @@ export interface BalanceDiaItem {
   balance_acumulado: number;
 }
 
+/** De dónde salieron los gastos operativos del balance (rango completo). */
+export interface BalanceGastosFuentes {
+  sghermes: number;
+  manual: number;
+  /** Egresos de SgHermes de los meses del rango que nadie clasificó: no se cuentan. */
+  por_clasificar: number;
+  fuente_egresos: "en_vivo" | "respaldo" | "mixto" | null;
+  aviso: string | null;
+}
+
 export interface BalanceResponse {
   fecha_inicio: string;
   fecha_fin: string;
@@ -1862,6 +1872,7 @@ export interface BalanceResponse {
   total_ganancia_neta: number;
   margen_bruto_pct: number | null;
   margen_neto_pct: number | null;
+  gastos_fuentes?: BalanceGastosFuentes | null;
 }
 
 export function useHorasPico(fechaInicio: string, fechaFin: string) {

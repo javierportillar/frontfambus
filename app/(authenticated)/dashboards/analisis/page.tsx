@@ -24,6 +24,8 @@ import { HeatmapDiaHora } from "@/components/ventas/HeatmapDiaHora";
 import { ProductosTopTab } from "@/components/analisis/ProductosTopTab";
 import { ProveedoresTab } from "@/components/analisis/ProveedoresTab";
 import { ProyeccionTab } from "@/components/analisis/ProyeccionTab";
+import { GastosFuentesPanel } from "@/components/analisis/GastosFuentesPanel";
+import { subtituloGastos } from "@/lib/gastos/fuentes";
 import { formatMoneyFull } from "@/lib/format/currency";
 import { Card } from "@/components/ui/Card";
 import { Stat } from "@/components/ui/Stat";
@@ -329,7 +331,13 @@ function BalanceTab({ ini, fin, shortcut }: { ini: string; fin: string; shortcut
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         <Card><Stat label="Ventas" value={formatMoneyFull(totVtas)} subtitle={`${filtered.length} días`} /></Card>
         <Card><Stat label="Costo mercancía" value={formatMoneyFull(totCsto)} subtitle="lo que te costó" /></Card>
-        <Card><Stat label="Gastos operativos" value={formatMoneyFull(totGast)} subtitle="arriendo, nómina, etc." /></Card>
+        <Card>
+          <Stat
+            label="Gastos operativos"
+            value={formatMoneyFull(totGast)}
+            subtitle={subtituloGastos(data.gastos_fuentes, bc.length === 0, formatMoneyFull)}
+          />
+        </Card>
         <Card>
           <Stat
             label="Ganancia bruta"
@@ -345,6 +353,16 @@ function BalanceTab({ ini, fin, shortcut }: { ini: string; fin: string; shortcut
           />
         </Card>
       </div>
+
+      {(data.gastos_fuentes?.por_clasificar ?? 0) > 0 && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Hay {formatMoneyFull(data.gastos_fuentes?.por_clasificar ?? 0)} en egresos de SgHermes de
+          estos meses sin clasificar: no se restan todavía. Asignalos en la pestaña Gastos operativos.
+        </p>
+      )}
+      {data.gastos_fuentes?.aviso && (
+        <p className="text-xs text-text-muted">{data.gastos_fuentes.aviso}</p>
+      )}
 
       {/* Banner + Chart: only at day level */}
       {displayLevel === "day" && (
@@ -710,12 +728,15 @@ function GastosTab(): JSX.Element {
 
   return (
     <div className="space-y-4">
+      <GastosFuentesPanel canEdit={canEdit} />
+
       {/* Banner */}
       <div className="rounded-lg border border-border bg-surface-alt/40 px-4 py-3 text-sm">
         <p className="text-text-secondary">
-          Cargá los gastos que <strong>no vienen de Hermes</strong>: arriendo, nómina, servicios,
-          impuestos, etc. Cada gasto se ingresa <strong>por mes</strong> y se prorratea entre los
-          días del mes para descontarse del balance diario. Tenant actual: <strong>{currentTenant ?? "—"}</strong>.
+          Abajo cargá los gastos que <strong>no pasan por SgHermes</strong> (por ejemplo, salarios
+          pagados por fuera). Cada gasto se ingresa <strong>por mes</strong> y se prorratea entre los
+          días del mes para descontarse del balance diario. Si una categoría también tiene egresos en
+          SgHermes, el balance usa la fuente elegida arriba. Tenant actual: <strong>{currentTenant ?? "—"}</strong>.
         </p>
       </div>
 
