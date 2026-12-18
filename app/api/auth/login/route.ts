@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchWithFailover } from "@/lib/api/backendFailover";
+import { fetchNodesFirst } from "@/lib/api/backendFailover";
+
+// PC propia, la otra PC y Render: hasta ~24 s si todos tardan al máximo.
+export const maxDuration = 60;
 
 function decodeToken(token: string): Record<string, unknown> {
   try {
@@ -22,11 +25,18 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { resp, isFallback } = await fetchWithFailover(`/api/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, password }),
-    });
+    // Las PCs primero y Render al final (ver `resolveNodesFirstOrder`). Un 401
+    // de una PC es definitivo: valida contra Supabase igual que Render.
+    const tenant = req.cookies.get("motoshop_tenant")?.value ?? null;
+    const { response: resp } = await fetchNodesFirst(
+      `/api/auth/login`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      },
+      { tenant },
+    );
 
     if (!resp.ok) {
       if (resp.status >= 500) {

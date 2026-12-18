@@ -414,6 +414,109 @@ export async function fetchFromBase(
 }
 
 /**
+ * Orden "PCs primero" para la sesión (login y /auth/me): el nodo del negocio,
+ * después los demás nodos del cascade y Render al FINAL.
+ *
+ * Render está en el plan gratis: si está dormido, cada intento esperaba 8 s
+ * antes de pasar a las PCs. El 2026-12-18, por un incidente de Render ("free
+ * services not spinning up"), respondía 503 a todo. Con Render primero, entrar
+ * y confirmar los permisos dependía de que la PC contestara en los 5 s que le
+ * quedaban, y fallaba con "Sesión sin verificar". Las PCs validan al usuario
+ * contra Supabase igual que Render, así que cualquier nodo sirve para la
+ * sesión. Con las PCs apagadas, el túnel responde enseguida y se llega a
+ * Render casi sin demora.
+ */
+export function resolveNodesFirstOrder(tenant: string | null): string[] {
+  const primary = normalizeBaseForMatch(PRIMARY_API_BASE);
+  const propio = resolveTenantNodeBase(tenant);
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const base of [...(propio ? [propio] : []), ...resolveFallbackUrls(tenant)]) {
+    const normalized = normalizeBaseForMatch(base);
+    if (normalized === primary || seen.has(normalized)) continue;
+    seen.add(normalized);
+    result.push(base);
+  }
+  result.push(PRIMARY_API_BASE);
+  return result;
+}
+
+export interface NodesFirstOptions {
+  tenant: string | null;
+  /**
+   * ¿Esta respuesta (< 500) cierra la búsqueda? Por defecto, sí. En /auth/me
+   * un 401 no es definitivo: otro nodo puede aceptar el token.
+   */
+  esDefinitiva?: (resp: Response) => boolean;
+  /** Tiempo máximo por nodo. */
+  timeoutMs?: number;
+}
+
+/**
+ * Prueba los nodos en el orden de `resolveNodesFirstOrder` hasta obtener una
+ * respuesta definitiva. Un 5xx, un timeout o un host que no resuelve pasan al
+ * siguiente nodo. Si ninguno responde algo definitivo, devuelve la primera
+ * respuesta no definitiva (el 401 que tiene que disparar el refresh), o si no
+ * el último 5xx. Si ningún nodo respondió, relanza el último error.
+ */
+export async function fetchNodesFirst(
+  pathAndQuery: string,
+  init: RequestInit,
+  { tenant, esDefinitiva = () => true, timeoutMs = 8000 }: NodesFirstOptions,
+): Promise<DetailedFailoverResult> {
+  const primary = normalizeBaseForMatch(PRIMARY_API_BASE);
+  let noDefinitiva: DetailedFailoverResult | null = null;
+  let ultimo5xx: DetailedFailoverResult | null = null;
+  let ultimoError: unknown = null;
+
+  // Cuerpos que no se van a leer: se liberan para no retener la conexión.
+  const descartar = (resp: Response, salvo: Response): void => {
+    if (resp !== salvo) void resp.body?.cancel().catch(() => undefined);
+  };
+
+  for (const base of resolveNodesFirstOrder(tenant)) {
+    if (init.signal?.aborted) {
+      throw init.signal.reason ?? new DOMException("The operation was aborted", "AbortError");
+    }
+    let response: Response;
+    try {
+      response = await fetchFromBase(base, pathAndQuery, init, timeoutMs);
+    } catch (error) {
+      if (init.signal?.aborted) throw error;
+      ultimoError = error;
+      continue;
+    }
+    const result: DetailedFailoverResult = {
+      response,
+      base,
+      isFallback: normalizeBaseForMatch(base) !== primary,
+    };
+    if (response.status < 500) {
+      if (esDefinitiva(response)) {
+        if (noDefinitiva) descartar(noDefinitiva.response, response);
+        if (ultimo5xx) descartar(ultimo5xx.response, response);
+        return result;
+      }
+      if (noDefinitiva) {
+        descartar(response, noDefinitiva.response);
+      } else {
+        noDefinitiva = result;
+      }
+      continue;
+    }
+    if (ultimo5xx) descartar(ultimo5xx.response, response);
+    ultimo5xx = result;
+  }
+
+  if (noDefinitiva) {
+    if (ultimo5xx) descartar(ultimo5xx.response, noDefinitiva.response);
+    return noDefinitiva;
+  }
+  if (ultimo5xx) return ultimo5xx;
+  throw ultimoError ?? new Error("Ningún nodo configurado");
+}
+
+/**
  * Nodos donde buscar un reporte del asistente: primero la PC del negocio (si
  * no lo tiene, contesta 404 enseguida y no despierta a Render), después el
  * orden del cascade, que es por donde pasó el chat que lo generó.

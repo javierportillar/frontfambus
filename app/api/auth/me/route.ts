@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchWithFailover } from "@/lib/api/backendFailover";
+import { fetchNodesFirst } from "@/lib/api/backendFailover";
+
+// PC propia, la otra PC y Render: hasta ~24 s si todos tardan al máximo.
+export const maxDuration = 60;
 
 function decodeToken(token: string): Record<string, unknown> {
   try {
@@ -42,10 +45,15 @@ export async function GET(req: NextRequest) {
       headers.set("X-Tenant", effectiveTenant);
     }
 
-    const { resp, isFallback } = await fetchWithFailover(`/api/auth/me`, {
-      headers,
-      cache: "no-store",
-    });
+    // Las PCs primero y Render al final (ver `resolveNodesFirstOrder`). Un 401
+    // no cierra la búsqueda: si los nodos no compartieran JWT_SECRET, otro
+    // podría aceptar el token. Si todos lo rechazan, el 401 vuelve al cliente
+    // y `apiFetch` refresca.
+    const { response: resp, isFallback } = await fetchNodesFirst(
+      `/api/auth/me`,
+      { headers, cache: "no-store" },
+      { tenant: effectiveTenant, esDefinitiva: (r) => r.status !== 401 },
+    );
 
     if (!resp.ok) {
       const error = await resp.json().catch(() => ({ detail: "Error de autenticación" }));
