@@ -15,6 +15,8 @@ import {
   FALLBACK_API_BASE,
   resolveFallbackUrls,
   resolveDistinctFailoverBase,
+  resolveNodesFirstOrder,
+  fetchNodesFirst,
 } from "./backendFailover";
 
 describe("identifyNode", () => {
@@ -624,5 +626,109 @@ describe("failover · nodo de otro negocio (tenant_no_servido)", () => {
     expect(resultado.base).toBe(MOTOSHOP_LOCAL_BASE);
     const cuerpo = await resultado.response.json();
     expect(cuerpo.detail.code).toBe("tenant_no_servido");
+  });
+});
+
+describe("resolveNodesFirstOrder", () => {
+  it("puts the business PC first, the other PC next and Render last", () => {
+    const orden = resolveNodesFirstOrder("masvital");
+    expect(orden[0]).toBe(MASVITAL_LOCAL_BASE);
+    expect(orden[1]).toBe(MOTOSHOP_LOCAL_BASE);
+    expect(orden.at(-1)).toBe(PRIMARY_API_BASE);
+    expect(orden.filter((b) => b === PRIMARY_API_BASE)).toHaveLength(1);
+  });
+
+  it("starts with MotoShop when there is no business yet", () => {
+    expect(resolveNodesFirstOrder(null)[0]).toBe(MOTOSHOP_LOCAL_BASE);
+  });
+
+  it("keeps Render last even when FALLBACK_API_URLS lists it first", () => {
+    const original = process.env.FALLBACK_API_URLS;
+    process.env.FALLBACK_API_URLS = `${PRIMARY_API_BASE},${MOTOSHOP_LOCAL_BASE}`;
+    try {
+      expect(resolveNodesFirstOrder("masvital")).toEqual([
+        MASVITAL_LOCAL_BASE,
+        MOTOSHOP_LOCAL_BASE,
+        PRIMARY_API_BASE,
+      ]);
+    } finally {
+      if (original === undefined) {
+        delete process.env.FALLBACK_API_URLS;
+      } else {
+        process.env.FALLBACK_API_URLS = original;
+      }
+    }
+  });
+});
+
+describe("fetchNodesFirst", () => {
+  const originalFetch = global.fetch;
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  const urls = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map(([url]) => String(url));
+
+  it("returns the first node that answers and never touches Render", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response("{}", { status: 200 }));
+    global.fetch = fetchMock;
+
+    const resultado = await fetchNodesFirst("/api/auth/me", {}, { tenant: "motoshop" });
+
+    expect(resultado.base).toBe(MOTOSHOP_LOCAL_BASE);
+    expect(resultado.isFallback).toBe(true);
+    expect(urls(fetchMock)).toEqual([`${MOTOSHOP_LOCAL_BASE}/api/auth/me`]);
+  });
+
+  it("skips nodes that fail, time out or answer 5xx", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) => {
+      if (url.startsWith(MASVITAL_LOCAL_BASE)) throw new Error("timeout");
+      if (url.startsWith(MOTOSHOP_LOCAL_BASE)) return new Response("", { status: 530 });
+      if (url.startsWith(FALLBACK_API_BASE)) throw new Error("ENOTFOUND");
+      return new Response("{}", { status: 200 });
+    });
+    global.fetch = fetchMock;
+
+    const resultado = await fetchNodesFirst("/api/auth/me", {}, { tenant: "masvital" });
+
+    expect(resultado.base).toBe(PRIMARY_API_BASE);
+    expect(resultado.isFallback).toBe(false);
+  });
+
+  it("keeps looking after a non-final answer and returns it if nobody does better", async () => {
+    const fetchMock = vi.fn().mockImplementation(async (url: string) =>
+      url.startsWith(PRIMARY_API_BASE)
+        ? new Response("", { status: 503 })
+        : new Response(JSON.stringify({ detail: "no" }), { status: 401 }),
+    );
+    global.fetch = fetchMock;
+
+    const resultado = await fetchNodesFirst("/api/auth/me", {}, {
+      tenant: "masvital",
+      esDefinitiva: (r) => r.status !== 401,
+    });
+
+    expect(resultado.response.status).toBe(401);
+    expect(resultado.base).toBe(MASVITAL_LOCAL_BASE);
+    expect(urls(fetchMock).at(-1)).toBe(`${PRIMARY_API_BASE}/api/auth/me`);
+  });
+
+  it("returns the last 5xx when every node answers with an error", async () => {
+    global.fetch = vi.fn().mockImplementation(async () => new Response("", { status: 503 }));
+
+    const resultado = await fetchNodesFirst("/api/auth/login", { method: "POST" }, { tenant: null });
+
+    expect(resultado.response.status).toBe(503);
+    expect(resultado.base).toBe(PRIMARY_API_BASE);
+  });
+
+  it("throws when no node answers at all", async () => {
+    global.fetch = vi.fn().mockRejectedValue(new Error("sin red"));
+
+    await expect(
+      fetchNodesFirst("/api/auth/login", { method: "POST" }, { tenant: "motoshop" }),
+    ).rejects.toThrow("sin red");
   });
 });
