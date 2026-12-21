@@ -3,7 +3,7 @@
  * Utiliza idb-keyval para la cola offline cuando no hay conectividad.
  */
 
-import { get, set } from "idb-keyval";
+import { get, set, update } from "idb-keyval";
 import { apiFetch, apiFetchJson } from "./client";
 import { generateIdempotencyKey, generateRequestId } from "@/lib/erp/idempotency";
 import type {
@@ -19,6 +19,8 @@ import type {
 
 const OFFLINE_SALES_STORE = "pending-pos-sales";
 const RECENT_SALES_STORE = "recent-pos-sales";
+/** Se dispara en `window` cada vez que cambia la cola de ventas pendientes. */
+export const EVENTO_PENDIENTES = "motoshop:ventas-pendientes";
 const ACTIVE_SESSION_STORE = "active-pos-session";
 
 // Catálogo base de repuestos de moto (MotoShop) y abarrotes (MasVital)
@@ -604,33 +606,62 @@ export async function submitSale(
   return { success: true, offline: true, sale: finalSale };
 }
 
+/**
+ * Cambia la cola en una sola transacción y dice si quedó guardada. Leer y
+ * escribir por separado perdía la venta que se encolara en el medio, y ahora
+ * la cola también cambia sola (`lib/pos/ventasPendientes.ts`).
+ */
+async function cambiarPendientes(
+  cambio: (cola: SalePayload[]) => SalePayload[],
+): Promise<boolean> {
+  if (typeof window !== "undefined" && "indexedDB" in window) {
+    try {
+      await update<SalePayload[]>(OFFLINE_SALES_STORE, (cola) => cambio(cola ?? []));
+    } catch {
+      return false;
+    }
+  } else {
+    memoryStores[OFFLINE_SALES_STORE] = cambio(
+      (memoryStores[OFFLINE_SALES_STORE] as SalePayload[] | undefined) ?? [],
+    );
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(EVENTO_PENDIENTES));
+  return true;
+}
+
 /** Quita una venta de la cola por id, sin tocar las demás. */
 async function quitarPendiente(id: string): Promise<void> {
-  const queue = (await safeIdbGet<SalePayload[]>(OFFLINE_SALES_STORE)) ?? [];
-  await safeIdbSet(
-    OFFLINE_SALES_STORE,
-    queue.filter((sale) => sale.id !== id),
-  );
+  await cambiarPendientes((cola) => cola.filter((sale) => sale.id !== id));
+}
+
+/** La venta sí había entrado a SgHermes: sale de la cola y queda como completada. */
+export async function quitarPendienteRegistrada(id: string, documento: string): Promise<void> {
+  const sale = (await getPendingSales()).find((item) => item.id === id);
+  if (sale) {
+    await saveRecentSale({
+      ...sale,
+      status: "COMPLETED",
+      offline: false,
+      provisional: false,
+      documentNumber: documento || sale.documentNumber,
+    });
+  }
+  await quitarPendiente(id);
 }
 
 /** Deja el motivo del último rechazo en esa venta, sin tocar las demás. */
 async function marcarErrorPendiente(id: string, motivo: string): Promise<void> {
-  const queue = (await safeIdbGet<SalePayload[]>(OFFLINE_SALES_STORE)) ?? [];
-  await safeIdbSet(
-    OFFLINE_SALES_STORE,
-    queue.map((sale) => (sale.id === id ? { ...sale, syncError: motivo } : sale)),
+  await cambiarPendientes((cola) =>
+    cola.map((sale) => (sale.id === id ? { ...sale, syncError: motivo } : sale)),
   );
 }
 
 async function enqueueOfflineSale(sale: SalePayload): Promise<boolean> {
-  const queue = (await safeIdbGet<SalePayload[]>(OFFLINE_SALES_STORE)) ?? [];
-  const existingIdx = queue.findIndex((s) => s.id === sale.id);
-  if (existingIdx >= 0) {
-    queue[existingIdx] = sale;
-  } else {
-    queue.push(sale);
-  }
-  return safeIdbSet(OFFLINE_SALES_STORE, queue);
+  return cambiarPendientes((cola) =>
+    cola.some((s) => s.id === sale.id)
+      ? cola.map((s) => (s.id === sale.id ? sale : s))
+      : [...cola, sale],
+  );
 }
 
 async function saveRecentSale(sale: SalePayload): Promise<void> {

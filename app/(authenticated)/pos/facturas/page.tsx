@@ -15,6 +15,7 @@ import { useAuthStore } from "@/lib/auth/store";
 import { generateIdempotencyKey } from "@/lib/erp/idempotency";
 import { useToast } from "@/lib/ui/Toast";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
+import { VentasSinEnviar } from "@/components/pos/VentasSinEnviar";
 import {
   ComprobanteFotoModal,
   type ComprobanteFotoTarget,
@@ -222,6 +223,8 @@ function PosFacturas({ tenant }: { tenant: string }): JSX.Element {
           </button>
         </div>
       </div>
+
+      <VentasSinEnviar tenant={tenant} forma="aviso" onEnviada={() => void cargar(fecha)} />
 
       {error && (
         <p role="alert" className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs font-semibold text-rose-900">

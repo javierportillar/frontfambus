@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   discardPendingSale,
+  EVENTO_PENDIENTES,
   getPendingSales,
   syncPendingSale,
 } from "@/lib/api/pos";
 import type { SalePayload } from "@/lib/pos/types";
 import { formatMoneyFull } from "@/lib/format/currency";
+import { avisoDeRegistradas, quitarYaRegistradas } from "@/lib/pos/ventasPendientes";
 
 /**
  * Panel de ventas encoladas en este equipo.
@@ -18,10 +20,12 @@ import { formatMoneyFull } from "@/lib/format/currency";
  */
 export function PendingSalesPanel({
   open,
+  tenant,
   onClose,
   onCountChange,
 }: {
   open: boolean;
+  tenant: string;
   onClose: () => void;
   /** Avisa a la página cuántas quedan (para el badge). */
   onCountChange?: (count: number) => void;
@@ -31,12 +35,20 @@ export function PendingSalesPanel({
   const [enCurso, setEnCurso] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [aviso, setAviso] = useState<string | null>(null);
+  // Una venta queda aquí si la PC no confirmó, aunque sí la haya guardado: no
+  // se afirma que falta en SgHermes hasta preguntarle.
+  const [revision, setRevision] = useState<"revisando" | "confirmadas" | "sin-pc">("revisando");
+
+  // La página pasa una función nueva en cada render. Si `cargar` dependiera de
+  // ella, al cambiar el contador se reiniciaba el panel y se borraba el aviso.
+  const avisarCuantas = useRef(onCountChange);
+  avisarCuantas.current = onCountChange;
 
   const cargar = useCallback(async () => {
     const cola = await getPendingSales();
     setVentas(cola);
-    onCountChange?.(cola.length);
-  }, [onCountChange]);
+    avisarCuantas.current?.(cola.length);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -44,6 +56,29 @@ export function PendingSalesPanel({
     setAviso(null);
     setCargando(true);
     void cargar().finally(() => setCargando(false));
+
+    let vigente = true;
+    setRevision("revisando");
+    void quitarYaRegistradas(tenant)
+      .then((documentos) => {
+        if (!vigente) return;
+        setRevision("confirmadas");
+        if (documentos.length > 0) setAviso(avisoDeRegistradas(documentos));
+      })
+      .catch(() => {
+        if (vigente) setRevision("sin-pc");
+      });
+    return () => {
+      vigente = false;
+    };
+  }, [open, cargar, tenant]);
+
+  // La lista cambia sola si el admin envía una o si ya estaba en SgHermes.
+  useEffect(() => {
+    if (!open) return;
+    const alCambiar = (): void => void cargar();
+    window.addEventListener(EVENTO_PENDIENTES, alCambiar);
+    return () => window.removeEventListener(EVENTO_PENDIENTES, alCambiar);
   }, [open, cargar]);
 
   const enviarUna = useCallback(
@@ -101,8 +136,13 @@ export function PendingSalesPanel({
               Ventas pendientes de envío
             </h2>
             <p className="text-xs text-text-muted">
-              Están guardadas en este equipo. No aparecen en SgHermes hasta que
-              se envíen.
+              {revision === "revisando"
+                ? "Comprobando en SgHermes cuáles ya entraron…"
+                : revision === "confirmadas"
+                  ? ventas.length === 0
+                    ? "Todo lo cobrado en este equipo está en SgHermes."
+                    : "Están guardadas en este equipo y no están en SgHermes. Envíalas hoy: la factura queda con la fecha en que se envía."
+                  : "La PC del negocio no responde: alguna puede estar ya en SgHermes. No las digites de nuevo; al enviarlas no se duplican."}
             </p>
           </div>
           <button
