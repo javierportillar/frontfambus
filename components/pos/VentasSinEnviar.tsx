@@ -241,7 +241,9 @@ function PanelSinEnviar({
             {ventas === null ? (
               <p className="text-sm text-text-muted">{problema ? "Sin datos por ahora." : "Cargando…"}</p>
             ) : cantidad === 0 ? (
-              <p className="text-sm text-text-muted">Todas las ventas cobradas están en SgHermes.</p>
+              <p className="text-sm text-text-muted">
+                Ninguna caja reporta ventas sin enviar. Una caja las reporta al abrir o recargar el Punto de Venta, con internet.
+              </p>
             ) : (
               <ul className="space-y-2">
                 {lista.map((p) => (

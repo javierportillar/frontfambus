@@ -69,7 +69,7 @@ it("quita la que ya estaba en SgHermes y dice con qué número", async () => {
   render(<Caja />);
 
   expect(await screen.findByText(/ya estaba en SgHermes \(FVP5034\)/)).toBeDefined();
-  await screen.findByText("Todo lo cobrado en este equipo está en SgHermes.");
+  await screen.findByText("No queda ninguna venta por enviar en este equipo.");
 });
 
 it("si no puede comprobarlo, no afirma que falta en SgHermes", async () => {
