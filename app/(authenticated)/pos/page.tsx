@@ -5,7 +5,12 @@ import Link from "next/link";
 import { usePOSStore } from "@/lib/pos/store";
 import { useAuthStore } from "@/lib/auth/store";
 import { fetchMe } from "@/lib/api/hooks";
-import { getActiveCashSession, getPendingSales, flushPendingSales } from "@/lib/api/pos";
+import {
+  EVENTO_PENDIENTES,
+  getActiveCashSession,
+  getPendingSales,
+  flushPendingSales,
+} from "@/lib/api/pos";
 import { formatMoneyFull } from "@/lib/format/currency";
 import { BarcodeScannerListener } from "@/components/pos/BarcodeScannerListener";
 import { ProductSearchModal } from "@/components/pos/ProductSearchModal";
@@ -18,7 +23,9 @@ import { PaymentModal } from "@/components/pos/PaymentModal";
 import { ReceiptPrint } from "@/components/pos/ReceiptPrint";
 import { PendingSalesPanel } from "@/components/pos/PendingSalesPanel";
 import { AvisosVentasCompartidas } from "@/components/pos/AvisosVentasCompartidas";
+import { AvisosVentasPendientes } from "@/components/pos/AvisosVentasPendientes";
 import { VentasDeOtrasCajas } from "@/components/pos/VentasDeOtrasCajas";
+import { VentasSinEnviar } from "@/components/pos/VentasSinEnviar";
 import { useCatalogoPOS } from "@/lib/pos/catalogo";
 import { useVentasGuardadas } from "@/lib/pos/ventasGuardadas";
 import { useCajeroVenta } from "@/lib/pos/cajero";
@@ -108,6 +115,15 @@ export default function POSPage(): JSX.Element {
     void initPOS();
   }, [currentTenant, setSession]);
 
+  // El contador sigue a la cola: una venta que queda pendiente se ve al momento.
+  useEffect(() => {
+    const contar = (): void => {
+      void getPendingSales().then((cola) => setPendingSalesCount(cola.length));
+    };
+    window.addEventListener(EVENTO_PENDIENTES, contar);
+    return () => window.removeEventListener(EVENTO_PENDIENTES, contar);
+  }, []);
+
   // Sincronizar ventas offline
   async function handleSyncPending(): Promise<void> {
     setIsSyncing(true);
@@ -173,6 +189,9 @@ export default function POSPage(): JSX.Element {
 
       {/* Ventas en espera compartidas con la PC; aviso si el admin se lleva una. */}
       <AvisosVentasCompartidas tenant={currentTenant} />
+
+      {/* Ventas cobradas sin confirmar: copia para el admin y limpieza de las que ya entraron. */}
+      <AvisosVentasPendientes tenant={currentTenant} />
 
       {syncError && (
         <div
@@ -255,6 +274,8 @@ export default function POSPage(): JSX.Element {
             </Link>
             {/* Sólo admin: ventas en espera de las otras cajas. */}
             <VentasDeOtrasCajas />
+            {/* Sólo admin: ventas cobradas en cualquier caja que no llegaron a SgHermes. */}
+            <VentasSinEnviar tenant={currentTenant} />
             {/* Indicador de ventas offline pendientes */}
             {pendingSalesCount > 0 && (
               <button
@@ -301,6 +322,7 @@ export default function POSPage(): JSX.Element {
 
       <PendingSalesPanel
         open={panelAbierto}
+        tenant={currentTenant}
         onClose={() => setPanelAbierto(false)}
         onCountChange={(count) => setPendingSalesCount(count)}
       />

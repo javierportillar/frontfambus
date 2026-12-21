@@ -779,3 +779,89 @@ describe("Proxy route · descarga de reportes del asistente", () => {
     expect(probados.has(new URL(API_BASE).origin)).toBe(true);
   });
 });
+
+describe("Proxy route · ventas cobradas que no llegaron a SgHermes", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  const cabeceras = { "content-type": "application/json", "x-tenant": "masvital" };
+  const pedir = (ruta: string[], method: "GET" | "PUT" | "POST") =>
+    ({ GET, PUT, POST })[method](
+      new NextRequest(`http://localhost/api/${ruta.join("/")}`, {
+        method,
+        headers: cabeceras,
+        ...(method === "GET" ? {} : { body: "{}" }),
+      }),
+      { params: { path: ruta } },
+    );
+  const PENDIENTES = ["pos", "ventas-pendientes"];
+
+  it("con la PC del negocio caída, la lista y la copia las atiende otro nodo", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (url) =>
+      String(url).startsWith(MASVITAL_LOCAL_BASE)
+        ? new Response("<html>502</html>", { status: 502 })
+        : new Response('{"ventas":[]}', { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect((await pedir(PENDIENTES, "GET")).status).toBe(200);
+    expect((await pedir([...PENDIENTES, "mias"], "PUT")).status).toBe(200);
+    expect(fetchMock.mock.calls.map((c) => String(c[0]).split("/api/")[0])).toEqual([
+      MASVITAL_LOCAL_BASE,
+      MOTOSHOP_LOCAL_BASE,
+      MASVITAL_LOCAL_BASE,
+      MOTOSHOP_LOCAL_BASE,
+    ]);
+  });
+
+  it("un nodo que aún no conoce la ruta no corta la búsqueda", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (url) =>
+        String(url).startsWith(MASVITAL_LOCAL_BASE)
+          ? new Response('{"detail":"Not Found"}', { status: 404 })
+          : new Response('{"ventas":[]}', { status: 200 }),
+      ),
+    );
+
+    expect((await pedir(PENDIENTES, "GET")).status).toBe(200);
+  });
+
+  it("facturarla y saber si ya entró sólo se pide a la PC del negocio", async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockRejectedValue(new TypeError("fetch failed"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (const accion of [["estado"], ["venta-a", "enviar"]]) {
+      expect((await pedir([...PENDIENTES, ...accion], "POST")).status).toBe(503);
+    }
+
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([
+      `${MASVITAL_LOCAL_BASE}/api/pos/ventas-pendientes/estado`,
+      `${MASVITAL_LOCAL_BASE}/api/pos/ventas-pendientes/venta-a/enviar`,
+    ]);
+  });
+
+  it.each([[["pos", "sales"]], [[...PENDIENTES, "venta-a", "enviar"]]])(
+    "espera a SgHermes más de 8 s antes de dar la venta por perdida (%s)",
+    async (ruta) => {
+      vi.useFakeTimers();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(
+          (_url, init) =>
+            new Promise((listo, falla) => {
+              setTimeout(() => listo(new Response('{"success":true}', { status: 201 })), 20_000);
+              init?.signal?.addEventListener("abort", () => falla(new Error("abort")));
+            }),
+        ),
+      );
+
+      const respuesta = pedir(ruta, "POST");
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect((await respuesta).status).toBe(201);
+    },
+  );
+});

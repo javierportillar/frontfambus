@@ -3,6 +3,7 @@ import {
   bankNodeBaseForLabel,
   bankNodeLabelForBase,
   fetchFromBase,
+  fetchNodesFirst,
   fetchReportFromHolder,
   fetchWithFailoverDetailed,
   resolveDistinctFailoverBase,
@@ -28,6 +29,22 @@ const POS_CUSTOMERS_PATH = "/api/pos/customers";
  * nube ni a la PC del otro negocio.
  */
 const POS_VENTAS_ABIERTAS_PATH = /^\/api\/pos\/ventas-abiertas(\/.*)?$/;
+/**
+ * Ventas cobradas que no llegaron a SgHermes. La copia está en la nube: la
+ * lista y lo que deja cada caja lo atiende cualquier nodo, porque hacen falta
+ * justo cuando la PC del negocio no responde. Saber cuáles ya entraron y
+ * facturarlas sólo lo hace esa PC.
+ */
+const POS_PENDIENTES_NUBE_PATH = /^\/api\/pos\/ventas-pendientes(\/mias)?$/;
+const POS_PENDIENTES_ESTADO_PATH = "/api/pos/ventas-pendientes/estado";
+const POS_PENDIENTE_ENVIAR_PATH = /^\/api\/pos\/ventas-pendientes\/[^/]+\/enviar$/;
+/**
+ * Guardar una factura en SgHermes puede pasar de los 8 s por defecto. Cortar
+ * antes dejaba pendiente en la caja una venta que sí se había guardado.
+ */
+const GUARDAR_VENTA_MS = 30_000;
+/** Un nodo con la versión anterior no conoce la ruta: se prueba el siguiente. */
+const NO_CONOCE_LA_RUTA = new Set([401, 404, 405]);
 /**
  * Reportes del asistente: el archivo vive en el disco del nodo que respondió
  * el chat (Render o una PC). La lectura fija a la PC del negocio devolvía su
@@ -137,7 +154,11 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
     const isBankJobPoll = req.method === "GET" && BANK_JOB_PATH.test(pathname);
     const esDescargaReporte =
       req.method === "GET" && REPORT_DOWNLOAD_PATH.test(pathname);
-    const esVentaPos = req.method === "POST" && pathname === "/api/pos/sales";
+    const esEnvioPendiente = POS_PENDIENTE_ENVIAR_PATH.test(pathname);
+    const esVentaPos =
+      req.method === "POST" && (pathname === "/api/pos/sales" || esEnvioPendiente);
+    const esPendientesNube = POS_PENDIENTES_NUBE_PATH.test(pathname);
+    const esPendientesEstado = pathname === POS_PENDIENTES_ESTADO_PATH;
     const esVentaEnEspera = POS_VENTAS_ABIERTAS_PATH.test(pathname);
     // Nodo del negocio para lecturas (métricas, catálogo, listas) y para
     // crear verificaciones bancarias: Render no automatiza el banco y pagar su
@@ -211,7 +232,21 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
       resp = respuestaNodo;
       isFallback = true;
       base = nodoBancoPropio;
-    } else if (isBankStamp || isErpAnnulment || isTerceroWrite || esVentaEnEspera) {
+    } else if (esPendientesNube) {
+      const detailed = await fetchNodesFirst(pathAndQuery, init, {
+        tenant,
+        esDefinitiva: (r) => !NO_CONOCE_LA_RUTA.has(r.status),
+      });
+      resp = detailed.response;
+      isFallback = detailed.isFallback;
+      base = detailed.base;
+    } else if (
+      isBankStamp ||
+      isErpAnnulment ||
+      isTerceroWrite ||
+      esVentaEnEspera ||
+      esPendientesEstado
+    ) {
       // Estas escrituras modifican el ERP o su registro enlazado. Deben llegar
       // al nodo propio del tenant: un failover genérico podría guardar o anular
       // el mismo número en la base de datos del otro negocio.
@@ -245,7 +280,9 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
                   ? "La PC de este negocio no responde; el tercero no se guardó."
                   : esVentaEnEspera
                     ? "La PC de este negocio no responde; las ventas en espera no se comparten."
-                    : "No se pudo guardar la verificación en la PC de este negocio.",
+                    : esPendientesEstado
+                      ? "La PC de este negocio no responde; no se sabe cuáles ventas ya entraron."
+                      : "No se pudo guardar la verificación en la PC de este negocio.",
               code: esVentaEnEspera ? "ventas_abiertas_sin_nodo" : "nodo_no_disponible",
               retryable: true,
             },
@@ -322,7 +359,7 @@ async function proxyRequest(req: NextRequest, path: string): Promise<NextRespons
         );
       }
       try {
-        resp = await fetchFromBase(nodoPropio, pathAndQuery, init);
+        resp = await fetchFromBase(nodoPropio, pathAndQuery, init, GUARDAR_VENTA_MS);
       } catch {
         // JSON con retryable: el POS encola en vez de descartar la venta.
         return NextResponse.json(
