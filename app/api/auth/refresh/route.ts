@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import {
-  fetchFromBase,
-  fetchWithFailover,
-  resolveTenantNodeBase,
-} from "@/lib/api/backendFailover";
+import { fetchNodesFirst } from "@/lib/api/backendFailover";
+
+// PC propia, la otra PC y Render: hasta ~24 s si todos tardan al máximo.
+export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   const refreshToken = req.cookies.get("motoshop_refresh")?.value;
@@ -12,32 +11,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ detail: "No refresh token" }, { status: 401 });
   }
 
-  // El refresh se valida con el `jwt_secret` del nodo que lo emitió. Si se
-  // manda por el cascade genérico (sin tenant) puede caer en la PC del OTRO
-  // negocio, que tiene otro secreto y lo rechaza: la sesión muere aunque el
-  // refresh token siga siendo válido. Se va al nodo del tenant de la cookie.
+  // Primero la PC del negocio de la cookie, después la otra y Render al final
+  // (ver `resolveNodesFirstOrder`). Un 5xx de la PC pasa al siguiente nodo:
+  // antes se tomaba como rechazo y, con la PC apagada (530) o su API caída
+  // (502, MasVital 2026-12-21), la app sacaba al usuario a los 15 minutos.
+  // Un 401 tampoco cierra la búsqueda: el token lo firmó UN backend y, si no
+  // compartieran `jwt_secret`, otro nodo podría aceptarlo.
   const tenant = req.cookies.get("motoshop_tenant")?.value ?? null;
-  const nodoPropio = resolveTenantNodeBase(tenant);
-  const init: RequestInit = {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ token: refreshToken }),
-  };
   try {
-    let resp: Response;
-    try {
-      resp = nodoPropio
-        ? await fetchFromBase(nodoPropio, "/api/auth/refresh", init)
-        : (await fetchWithFailover("/api/auth/refresh", init)).resp;
-      // El refresh token lo firmó UN backend: si el nodo propio lo rechaza,
-      // puede ser el otro. Un 401 acá no cierra la sesión por sí solo.
-      if (resp.status === 401) {
-        resp = (await fetchWithFailover("/api/auth/refresh", init)).resp;
-      }
-    } catch {
-      // Si el nodo propio no responde, recién ahí se intenta el cascade.
-      resp = (await fetchWithFailover("/api/auth/refresh", init)).resp;
-    }
+    const { response: resp } = await fetchNodesFirst(
+      "/api/auth/refresh",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: refreshToken }),
+      },
+      { tenant, esDefinitiva: (r) => r.status !== 401 },
+    );
 
     if (!resp.ok) {
       return NextResponse.json({ detail: "Refresh inválido" }, { status: 401 });
