@@ -139,7 +139,7 @@ Componentes clave:
 | Selector de tenant | `app/select-tenant/page.tsx` | Cambia entre negocios autorizados; el tema, logo y navegación se actualizan con el tenant. |
 | Enrutamiento a nodos locales | `lib/api/backendFailover.ts` y `app/api/[...path]/route.ts` | Envía las operaciones ERP al nodo del tenant correcto; una caída de MasVital no deriva una operación a MotoShop. |
 
-La barra inferior antigua de `lib/ui/NavBar.tsx` es un componente legado. La navegación actual autenticada usa `components/ui/Navigation.tsx`.
+La navegación autenticada usa `components/ui/Navigation.tsx`.
 
 ### Sección Ventas (v1.9.x)
 

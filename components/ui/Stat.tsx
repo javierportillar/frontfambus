@@ -40,7 +40,7 @@ const deltaArrows: Record<DeltaDirection, string> = {
  * Stat — KPI individual del design system MotoShop.
  *
  * Muestra label, valor principal, delta opcional, e icono.
- * Consumido por KpiGrid y dashboards.
+ * Consumido por los dashboards.
  * Los colores de delta usan tokens semánticos (delta-positive, delta-negative).
  */
 export function Stat({
