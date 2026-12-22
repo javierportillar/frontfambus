@@ -1,3 +1,4 @@
+import type { ActividadPipeline, FiltroCargas } from "@/lib/pipeline/actividad";
 import { useCallback } from "react";
 import useSWR, { type KeyedMutator } from "swr";
 import { apiFetch, apiFetchJson } from "./client";
@@ -1477,38 +1478,18 @@ export interface PipelineStep {
   error_message: string | null;
 }
 
-export interface PipelineSummary {
-  success_rate_30d_pct: number;
-  avg_duration_seconds: number;
-  total_runs_30d: number;
-  last_run_status: "running" | "success" | "failed" | null;
-  last_run_finished_at: string | null;
-}
-
-interface PipelineRunsResponse {
-  runs: PipelineRun[];
-  total: number;
-}
-
 interface PipelineRunDetail extends PipelineRun {
   steps: PipelineStep[];
   log_excerpt: string | null;
 }
 
-export function usePipelineRuns(limit = 30, pipeline?: string, status?: string) {
-  const params = new URLSearchParams();
-  params.set("limit", String(limit));
-  if (pipeline) params.set("pipeline", pipeline);
-  if (status) params.set("status", status);
-  return useMetrics<PipelineRunsResponse>(`/api/admin/pipeline/runs?${params.toString()}`);
+/** Una fila por carga: cuándo, qué llegó nuevo y si se envió a la nube. */
+export function usePipelineActividad(filtro: FiltroCargas = "todas", limit = 30) {
+  return useMetrics<ActividadPipeline>(`/api/admin/pipeline/actividad?filtro=${filtro}&limit=${limit}`);
 }
 
 export function usePipelineRun(id: number | null) {
   return useMetrics<PipelineRunDetail>(id ? `/api/admin/pipeline/runs/${id}` : null);
-}
-
-export function usePipelineSummary() {
-  return useMetrics<PipelineSummary>("/api/admin/pipeline/summary");
 }
 
 export function useBackendStatus() {
