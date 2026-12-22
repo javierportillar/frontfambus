@@ -141,7 +141,7 @@ export function PendingSalesPanel({
                 : revision === "confirmadas"
                   ? ventas.length === 0
                     ? "No queda ninguna venta por enviar en este equipo."
-                    : "Están guardadas en este equipo y no están en SgHermes. Envíalas hoy: la factura queda con la fecha en que se envía."
+                    : "Están guardadas en este equipo y no están en SgHermes. Envíalas hoy, para que la factura quede con la hora en que se cobró."
                   : "La PC del negocio no responde: alguna puede estar ya en SgHermes. No las digites de nuevo; al enviarlas no se duplican."}
             </p>
           </div>
