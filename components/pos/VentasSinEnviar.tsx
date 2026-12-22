@@ -206,8 +206,8 @@ function PanelSinEnviar({
                       {cantidad} por {formatMoneyFull(suma)}.{" "}
                     </strong>
                   )}
-                  Son de todas las cajas. La factura sale a nombre de quien vendió, con la fecha y
-                  hora en que se envía.
+                  Son de todas las cajas. La factura sale a nombre de quien vendió y, si la
+                  envías el mismo día, con la hora en que se cobró.
                 </p>
               </div>
               <button
@@ -296,7 +296,7 @@ function PanelSinEnviar({
                     </ul>
                     {!esDeHoy(p.venta.createdAt) && (
                       <p className="mt-2 text-xs font-semibold text-amber-900">
-                        Se cobró otro día: la factura quedará con la fecha de hoy.
+                        Se cobró otro día: la factura quedará con la fecha de hoy y la hora del cobro en las observaciones.
                       </p>
                     )}
                     {p.venta.syncError && (
