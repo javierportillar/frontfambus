@@ -293,9 +293,10 @@ function PurchaseAssessmentPanel({
 function PurchaseDocument({ document }: { document: CompraDocumento }): JSX.Element {
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className={`grid gap-3 sm:grid-cols-2 ${document.nombre_formapago === undefined ? "lg:grid-cols-3" : "lg:grid-cols-4"}`}>
         <Summary label="Total comprado" value={formatMoneyFull(document.total_factura)} />
         <Summary label="Productos" value={document.num_items.toLocaleString("es-CO")} />
+        <PaymentSummary document={document} />
         <SupplierSummary document={document} />
       </div>
 
@@ -392,6 +393,21 @@ function SupplierSummary({ document }: { document: CompraDocumento }): JSX.Eleme
         <p className="mt-1 truncate text-lg font-semibold text-text-primary">{name}</p>
       )}
       {nit && <p className="mt-0.5 truncate text-xs text-text-muted">NIT {nit}</p>}
+    </Card>
+  );
+}
+
+/** Forma de pago registrada en SgHermes. Si la API aún no la envía, no se muestra. */
+function PaymentSummary({ document }: { document: CompraDocumento }): JSX.Element | null {
+  if (document.nombre_formapago === undefined) return null;
+  const name = document.nombre_formapago.trim() || "Sin registrar";
+  const code = document.cod_formapago?.trim() || "";
+
+  return (
+    <Card>
+      <p className="text-xs text-text-muted">Forma de pago</p>
+      <p className="mt-1 truncate text-lg font-semibold text-text-primary">{name}</p>
+      {code && code !== name && <p className="mt-0.5 truncate text-xs text-text-muted">Código {code}</p>}
     </Card>
   );
 }

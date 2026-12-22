@@ -290,6 +290,8 @@ test("purchase document keeps product values readable without horizontal page sc
       cod_clase: "FC",
       nit_proveedor: "1010119448",
       nombre_proveedor: "DISTRIBUCIONES DEL NORTE",
+      cod_formapago: "F11",
+      nombre_formapago: "Cuentas por pagar",
       total_factura: 3_000_000,
       num_items: 1,
       items: [{
@@ -308,6 +310,8 @@ test("purchase document keeps product values readable without horizontal page sc
   await expect(page.getByRole("list", { name: "Productos de la factura" })).toBeVisible();
   await expect(page.getByText("Costo unitario")).toBeVisible();
   await expect(page.getByText("3.000.000", { exact: false }).first()).toBeVisible();
+  await expect(page.getByText("Forma de pago")).toBeVisible();
+  await expect(page.getByText("Cuentas por pagar")).toBeVisible();
   const widths = await page.evaluate(() => ({
     document: document.documentElement.scrollWidth,
     viewport: document.documentElement.clientWidth,
