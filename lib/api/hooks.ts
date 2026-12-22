@@ -2103,6 +2103,10 @@ export interface CompraDocumento {
   cod_clase: string;
   nit_proveedor?: string | null;
   nombre_proveedor?: string;
+  /** Código de SgHermes (compras.codpag); "" cuando la compra no lo trae. */
+  cod_formapago?: string;
+  /** Nombre para mostrar: "Sin registrar" si no hay código, o el código si no es conocido. */
+  nombre_formapago?: string;
   total_factura: number;
   num_items: number;
   items: CompraItem[];

@@ -161,6 +161,32 @@ describe("CompraDetalleContent assessment retry", () => {
     })).toHaveAttribute("href", "/dashboards/proveedores/900123456");
   });
 
+  it.each([
+    ["un código conocido", { cod_formapago: "F11", nombre_formapago: "Cuentas por pagar" }, "Cuentas por pagar", "Código F11"],
+    ["un código sin nombre conocido", { cod_formapago: "F99", nombre_formapago: "F99" }, "F99", null],
+    ["una compra sin código", { cod_formapago: "", nombre_formapago: "Sin registrar" }, "Sin registrar", null],
+  ])("muestra la forma de pago con %s", (_caso, forma, nombre, codigo) => {
+    vi.mocked(usePurchasesDayGrouped).mockReturnValue(swr({
+      date: "2026-10-05",
+      total_compras: 250_000,
+      total_documentos: 1,
+      documentos: [{ ...invoice, ...forma }],
+    }) as unknown as ReturnType<typeof usePurchasesDayGrouped>);
+
+    render(<CompraDetalleContent date="2026-10-05" documentNumber="FC-9001" classCode="FC" />);
+
+    expect(screen.getByText("Forma de pago")).toBeInTheDocument();
+    expect(screen.getByText(nombre)).toBeInTheDocument();
+    if (codigo) expect(screen.getByText(codigo)).toBeInTheDocument();
+    expect(screen.queryByText("Efectivo")).not.toBeInTheDocument();
+  });
+
+  it("no muestra la forma de pago si la API todavía no la envía", () => {
+    render(<CompraDetalleContent date="2026-10-05" documentNumber="FC-9001" classCode="FC" />);
+
+    expect(screen.queryByText("Forma de pago")).not.toBeInTheDocument();
+  });
+
   it("keeps supplier text non-clickable when the NIT is missing or invalid", () => {
     vi.mocked(usePurchasesDayGrouped).mockReturnValue(swr({
       date: "2026-10-05",
