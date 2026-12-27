@@ -123,14 +123,14 @@ export default function SelectTenantPage(): JSX.Element {
 
   if (!hasHydrated) {
     return (
-      <main className="flex min-h-screen items-center justify-center px-4">
+      <main className="flex min-h-dvh items-center justify-center px-4">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-primary border-t-transparent" />
       </main>
     );
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center px-4">
+    <main className="flex min-h-dvh flex-col items-center justify-center px-4">
       <div className="w-full max-w-2xl">
         {/* Header */}
         <div className="mb-10 text-center">

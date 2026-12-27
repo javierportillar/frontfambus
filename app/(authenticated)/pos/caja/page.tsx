@@ -215,7 +215,7 @@ export default function CajaManagementPage(): JSX.Element {
   }
 
   return (
-    <div className="mx-auto min-h-[calc(100vh-4rem)] max-w-6xl p-4 lg:p-8 space-y-6 bg-background">
+    <div className="mx-auto max-w-6xl space-y-6 bg-background lg:min-h-[calc(100vh-4rem)] lg:p-8">
       {/* Cabecera */}
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
         <div className="flex items-center gap-3">
@@ -254,7 +254,7 @@ export default function CajaManagementPage(): JSX.Element {
 
       {/* Si no hay sesión activa: Formulario de Apertura de Turno */}
       {!session ? (
-        <div className="mx-auto max-w-xl rounded-3xl border border-border bg-surface p-6 shadow-sm">
+        <div className="mx-auto max-w-xl rounded-3xl border border-border bg-surface p-4 shadow-sm sm:p-6">
           <div className="flex items-center gap-3 mb-4">
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-600">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-6 w-6">

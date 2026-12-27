@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useId } from "react";
+import { useEsMovil } from "@/lib/hooks/useEsMovil";
 import { usePOSStore } from "@/lib/pos/store";
 import { searchPOSProducts } from "@/lib/api/pos";
 import { buscarEnCatalogo, resolverEntrada, useVersionCatalogo } from "@/lib/pos/catalogo";
@@ -57,6 +58,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
   const bodyRef = useRef<HTMLTableSectionElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
+  const esMovil = useEsMovil();
   const [query, setQuery] = useState("");
   const [remotos, setRemotos] = useState<POSProduct[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -264,7 +266,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="fixed inset-0 z-50 m-auto flex h-[92vh] max-h-[860px] w-[96vw] max-w-6xl flex-col overflow-hidden rounded-2xl border border-border/80 bg-surface p-0 text-text-primary shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-sm animate-in fade-in zoom-in-95 duration-150"
+      className="app-dialog fixed inset-0 z-50 m-auto flex max-w-6xl flex-col overflow-hidden bg-surface p-0 text-text-primary shadow-2xl lg:h-[92vh] lg:max-h-[860px] lg:w-[96vw] lg:rounded-2xl lg:border lg:border-border/80 backdrop:bg-black/60 backdrop:backdrop-blur-sm animate-in fade-in zoom-in-95 duration-150"
       onCancel={(e) => {
         e.preventDefault();
         closeSearchModal();
@@ -284,7 +286,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
               <h2 id={titleId} className="text-base font-bold leading-tight text-text-primary">
                 Búsqueda de productos
               </h2>
-              <p className="truncate text-xs text-text-muted">
+              <p className="hidden truncate text-xs text-text-muted lg:block">
                 Filtra por nombre, referencia o código de barras · Enter agrega la fila marcada
               </p>
             </div>
@@ -292,7 +294,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
           <button
             type="button"
             onClick={closeSearchModal}
-            className="shrink-0 rounded-lg p-1.5 text-text-muted hover:bg-surface hover:text-text-primary"
+            className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-surface hover:text-text-primary lg:mr-0 lg:h-8 lg:w-8"
             aria-label="Cerrar búsqueda"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-5 w-5" aria-hidden="true">
@@ -301,7 +303,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
           </button>
         </div>
 
-        <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center lg:mt-3">
           <div className="relative min-w-0 flex-1">
             <input
               ref={inputRef}
@@ -320,7 +322,9 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
                 if (locales !== null) setSelectedIndex(0);
               }}
               onKeyDown={handleKeyDown}
-              placeholder="Escribe para buscar… (ej. Aceite, Casco, 770…)"
+              placeholder={
+                esMovil ? "Nombre, código o referencia…" : "Escribe para buscar… (ej. Aceite, Casco, 770…)"
+              }
               className="h-11 w-full rounded-xl border border-primary/40 bg-surface pl-10 pr-20 text-sm font-medium text-text-primary shadow-sm placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 [&::-webkit-search-cancel-button]:hidden"
             />
             <svg
@@ -365,7 +369,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
       </div>
 
       {/* Resultados en tabla (estilo Hermes) */}
-      <div className="relative flex-1 overflow-auto">
+      <div className="relative flex-1 overflow-auto overscroll-contain pb-[var(--safe-bottom)]">
         {cargando && products.length === 0 ? (
           <div className="flex h-48 items-center justify-center text-sm text-text-muted">
             Buscando productos...
@@ -396,7 +400,9 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
             aria-labelledby={titleId}
             className="w-full border-separate border-spacing-0 text-sm"
           >
-            <thead className="sticky top-0 z-10 bg-surface-alt text-left text-[11px] font-bold uppercase tracking-wide text-text-muted">
+            {/* En el celular cada fila es una tarjeta (nombre completo, código y
+                existencias debajo) y el encabezado de columnas no hace falta. */}
+            <thead className="sr-only sm:not-sr-only sm:sticky sm:top-0 z-10 bg-surface-alt text-left text-[11px] font-bold uppercase tracking-wide text-text-muted">
               <tr>
                 <th scope="col" className="whitespace-nowrap border-b border-border py-2 pl-4 pr-3 sm:pl-5">Código</th>
                 <th scope="col" className="hidden whitespace-nowrap border-b border-border px-3 py-2 md:table-cell">Cód. barras</th>
@@ -437,7 +443,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
                     }`}
                   >
                     <td
-                      className={`${celda} whitespace-nowrap pl-4 pr-3 font-mono text-xs font-bold sm:pl-5 ${
+                      className={`${celda} hidden whitespace-nowrap pl-4 pr-3 font-mono text-xs font-bold sm:table-cell sm:pl-5 ${
                         isSelected ? "shadow-[inset_3px_0_0_0_var(--color-primary)]" : ""
                       }`}
                     >
@@ -446,9 +452,9 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
                     <td className={`${celda} hidden whitespace-nowrap px-3 font-mono text-xs text-text-muted md:table-cell`}>
                       {product.barcode ? <Resaltado texto={product.barcode} consulta={query} /> : "—"}
                     </td>
-                    <td className={`${celda} w-full max-w-0 px-3`}>
+                    <td className={`${celda} w-full max-w-0 py-3 pl-4 pr-3 sm:py-2 sm:pl-3`}>
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate font-semibold" title={product.name}>
+                        <span className="line-clamp-2 font-semibold leading-snug sm:line-clamp-1 sm:leading-normal" title={product.name}>
                           <Resaltado texto={product.name} consulta={query} />
                         </span>
                         {enCarrito > 0 && (
@@ -461,8 +467,14 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
                         )}
                       </div>
                       {product.brand && (
-                        <p className="truncate text-[11px] text-text-muted">{product.brand}</p>
+                        <p className="hidden truncate text-[11px] text-text-muted sm:block">{product.brand}</p>
                       )}
+                      <p className="mt-0.5 truncate text-xs text-text-muted sm:hidden">
+                        <span className="font-mono">
+                          <Resaltado texto={product.sku} consulta={query} />
+                        </span>
+                        {product.brand ? ` · ${product.brand}` : ""}
+                      </p>
                     </td>
                     <td className={`${celda} hidden whitespace-nowrap px-3 text-xs text-text-secondary lg:table-cell`}>
                       {product.category ?? "—"}
@@ -473,10 +485,21 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
                     <td className={`${celda} hidden whitespace-nowrap px-3 text-right text-xs tabular-nums text-text-secondary xl:table-cell`}>
                       {product.vatPct ? `${product.vatPct}%` : "—"}
                     </td>
-                    <td className={`${celda} whitespace-nowrap px-3 text-right font-bold tabular-nums`}>
+                    <td className={`${celda} whitespace-nowrap px-1 text-right font-bold tabular-nums sm:px-3`}>
                       {formatMoneyFull(product.price)}
+                      <span
+                        className={`mt-0.5 block text-xs sm:hidden ${
+                          agotado
+                            ? "font-bold text-rose-700"
+                            : stockBajo
+                              ? "font-bold text-amber-700"
+                              : "font-normal text-text-muted"
+                        }`}
+                      >
+                        {stock === null ? "" : agotado ? "Agotado" : `Quedan ${formatoCantidad.format(stock)}`}
+                      </span>
                     </td>
-                    <td className={`${celda} whitespace-nowrap px-3 text-right tabular-nums`}>
+                    <td className={`${celda} hidden whitespace-nowrap px-3 text-right tabular-nums sm:table-cell`}>
                       {stock === null ? (
                         <span className="text-text-muted">—</span>
                       ) : agotado ? (
@@ -499,7 +522,7 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
                         }}
                         aria-label={`Agregar ${product.name}`}
                         title="Agregar al carrito"
-                        className={`inline-flex h-7 w-7 items-center justify-center rounded-lg text-base font-black leading-none transition-all active:scale-95 ${
+                        className={`inline-flex h-10 w-10 items-center justify-center rounded-xl text-xl lg:h-7 lg:w-7 lg:rounded-lg lg:text-base font-black leading-none transition-all active:scale-95 ${
                           isSelected
                             ? "bg-primary text-primary-fg shadow-sm"
                             : "border border-border bg-surface text-text-secondary group-hover:border-primary/50 group-hover:text-primary"
@@ -516,8 +539,8 @@ export function ProductSearchModal({ tenant }: ProductSearchModalProps): JSX.Ele
         )}
       </div>
 
-      {/* Footer con atajos de teclado */}
-      <div className="border-t border-border bg-surface-alt px-4 py-2 sm:px-5">
+      {/* Footer con atajos de teclado (en el celular no hay teclado físico) */}
+      <div className="hidden border-t border-border bg-surface-alt px-4 py-2 sm:px-5 lg:block">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-text-muted">
           <span>
             <kbd className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] shadow-xs">↑/↓</kbd>{" "}

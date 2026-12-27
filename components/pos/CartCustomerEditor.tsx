@@ -67,7 +67,7 @@ export function CartCustomerEditor({ children }: CartCustomerEditorProps): JSX.E
           <span className="text-[10px] font-bold uppercase tracking-wider text-text-muted">
             Cliente de la factura
           </span>
-          <div className="mt-1 flex h-11 items-center gap-2 rounded-xl border border-border bg-surface pl-3 pr-1.5">
+          <div className="mt-1 flex h-13 items-center gap-2 lg:h-11 rounded-xl border border-border bg-surface pl-3 pr-1.5">
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -98,7 +98,7 @@ export function CartCustomerEditor({ children }: CartCustomerEditorProps): JSX.E
                 onClick={usarConsumidorFinal}
                 title="Volver a Consumidor Final"
                 aria-label="Quitar cliente y usar Consumidor Final"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-surface-alt hover:text-text-primary"
+                className="flex h-10 w-10 shrink-0 lg:h-8 lg:w-8 items-center justify-center rounded-lg text-text-muted hover:bg-surface-alt hover:text-text-primary"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4" aria-hidden="true">
                   <path d="M18 6L6 18M6 6l12 12" strokeLinecap="round" />
@@ -112,7 +112,7 @@ export function CartCustomerEditor({ children }: CartCustomerEditorProps): JSX.E
               aria-expanded={abierto}
               aria-controls="cart-customer-panel"
               aria-label={abierto ? "Cerrar búsqueda de cliente" : "Cambiar cliente"}
-              className="h-8 shrink-0 rounded-lg border border-border bg-surface-alt px-2.5 text-xs font-bold text-primary hover:border-primary/50 hover:bg-surface"
+              className="h-10 shrink-0 rounded-lg border border-border bg-surface-alt px-3.5 text-xs font-bold text-primary max-lg:text-sm lg:h-8 lg:px-2.5 hover:border-primary/50 hover:bg-surface"
             >
               {abierto ? "Cerrar" : "Cambiar"}
             </button>

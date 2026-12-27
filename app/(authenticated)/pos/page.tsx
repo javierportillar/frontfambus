@@ -30,6 +30,7 @@ import { useCatalogoPOS } from "@/lib/pos/catalogo";
 import { useVentasGuardadas } from "@/lib/pos/ventasGuardadas";
 import { useCajeroVenta } from "@/lib/pos/cajero";
 import { SelectorCajero } from "@/components/pos/SelectorCajero";
+import { CLASE_ACCION_POS } from "@/components/pos/estilos";
 import { documentoHabilitado } from "@/lib/pos/types";
 import type { PaymentEntry, SalePayload } from "@/lib/pos/types";
 
@@ -183,7 +184,13 @@ export default function POSPage(): JSX.Element {
   }
 
   return (
-    <div className="ops-readable flex min-h-[calc(100vh-4rem)] flex-col bg-background pb-20 lg:pb-6">
+    // En el celular va de borde a borde (anula el margen del armazón) y deja libre
+    // el alto de la barra de cobro; la de secciones ya la descuenta el armazón.
+    <div
+      className={`ops-readable -mx-4 -mb-6 -mt-4 flex min-h-[calc(100dvh-var(--app-bottom))] flex-col bg-surface lg:mx-0 lg:mb-0 lg:bg-background lg:mt-0 lg:min-h-[calc(100vh-4rem)] lg:pb-6 ${
+        cart.length > 0 ? "pb-16" : ""
+      }`}
+    >
       {/* Listener global de códigos de barras (HID < 35ms) y atajos F7/F9 */}
       <BarcodeScannerListener tenant={currentTenant} />
 
@@ -210,8 +217,8 @@ export default function POSPage(): JSX.Element {
       )}
 
       {/* Barra Superior / Header de Estación de Trabajo POS */}
-      <header className="sticky top-0 z-30 border-b border-border bg-surface-dark px-4 py-3 text-text-inverse shadow-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+      <header className="border-b border-border bg-surface px-4 py-2.5 text-text-primary lg:sticky lg:top-0 lg:z-30 lg:bg-surface-dark lg:py-3 lg:text-text-inverse lg:shadow-sm">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2.5 lg:gap-y-3">
           {/* Título e Indicador de Sesión de Caja */}
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-fg shadow-md">
@@ -223,10 +230,10 @@ export default function POSPage(): JSX.Element {
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-base font-black tracking-tight text-text-inverse">
+                <h1 className="text-base font-black tracking-tight">
                   Punto de Venta
                 </h1>
-                <span className="hidden sm:inline rounded-md bg-surface-dark-alt px-1.5 py-0.5 text-[10px] font-mono font-bold text-text-muted">
+                <span className="hidden lg:inline rounded-md bg-surface-dark-alt px-1.5 py-0.5 text-[10px] font-mono font-bold text-text-muted">
                   v2.0 POS
                 </span>
               </div>
@@ -234,7 +241,7 @@ export default function POSPage(): JSX.Element {
               {/* Estado de Caja */}
               <Link
                 href="/pos/caja"
-                className="group flex items-center gap-1.5 text-xs text-text-muted hover:text-text-inverse transition-colors"
+                className="group flex items-center gap-1.5 text-xs text-text-muted transition-colors lg:hover:text-text-inverse"
                 title="Administrar turnos y arqueos de caja"
               >
                 <span
@@ -255,12 +262,12 @@ export default function POSPage(): JSX.Element {
           </div>
 
           {/* Acciones y Badges de la derecha */}
-          <div className="flex items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
             {lastSale && lastSale.tenant === currentTenant && (
               <button
                 type="button"
                 onClick={openReceipt}
-                className="rounded-xl border border-primary/50 bg-primary/15 px-3 py-1.5 text-xs font-bold text-primary-fg hover:bg-primary/25"
+                className="flex h-9 items-center rounded-xl border border-primary/50 bg-primary/10 px-3 text-xs font-bold text-primary hover:bg-primary/25 lg:h-auto lg:bg-primary/15 lg:py-1.5 lg:text-primary-fg"
                 title="Reabrir el último recibo para imprimir"
               >
                 🖨️ Último recibo
@@ -268,7 +275,7 @@ export default function POSPage(): JSX.Element {
             )}
             <Link
               href="/pos/facturas"
-              className="rounded-xl border border-surface-dark-alt bg-surface-dark-alt px-3 py-1.5 text-xs font-bold text-text-inverse hover:border-primary hover:text-primary"
+              className={CLASE_ACCION_POS}
             >
               Facturas
             </Link>
@@ -282,7 +289,7 @@ export default function POSPage(): JSX.Element {
                 type="button"
                 onClick={() => setPanelAbierto(true)}
                 disabled={isSyncing}
-                className="flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-300 hover:bg-amber-500/20 transition-all"
+                className="flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-bold text-amber-800 transition-all hover:bg-amber-500/20 lg:h-auto lg:py-1.5 lg:text-amber-300"
                 title="Sincronizar ventas offline encoladas"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className={`h-3.5 w-3.5 ${isSyncing ? "animate-spin" : ""}`}>
@@ -293,7 +300,7 @@ export default function POSPage(): JSX.Element {
             )}
 
             {/* Selector de tipo de comprobante */}
-            <div className="hidden sm:flex items-center">
+            <div className="hidden items-center lg:flex">
               <label htmlFor="topDocTypeSelect" className="sr-only">Tipo de Documento</label>
               <select
                 id="topDocTypeSelect"
@@ -329,12 +336,12 @@ export default function POSPage(): JSX.Element {
 
       {/* Un solo panel: el carrito. El buscador vive en su cabecera, junto al
           cliente, y abre el modal de productos en tabla (el mismo de F7). */}
-      <main className="mx-auto flex w-full min-w-0 max-w-7xl flex-1 flex-col p-2 sm:p-4">
+      <main className="mx-auto flex w-full min-w-0 max-w-7xl flex-1 flex-col lg:p-4">
         <section
           id="pos-venta-panel"
           role="tabpanel"
           aria-labelledby={idPestanaVenta(ventaActivaId)}
-          className="flex min-h-[22rem] flex-col rounded-3xl border border-border bg-surface p-4 pt-3 shadow-sm"
+          className="flex min-h-[22rem] flex-col bg-surface p-4 pt-3 lg:rounded-3xl lg:border lg:border-border lg:shadow-sm"
         >
           <h2 className="sr-only">Productos en el carrito</h2>
           {/* Ventas abiertas (pestañas) y cajero. La venta visible es la que
@@ -376,14 +383,14 @@ export default function POSPage(): JSX.Element {
           </div>
 
           {/* Cliente + buscador de productos en una sola fila (apilados en móvil) */}
-          <div className="mb-3 border-b border-border pb-4">
+          <div className="mb-3 lg:border-b lg:border-border lg:pb-4">
             <CartCustomerEditor>
               <CartProductSearch tenant={currentTenant} />
             </CartCustomerEditor>
           </div>
 
           {/* Listado de Productos en el Carrito */}
-          <div className="flex-1 max-h-[460px] overflow-y-auto pr-1 lg:max-h-[calc(100vh-20rem)]">
+          <div className="flex-1 lg:max-h-[calc(100vh-20rem)] lg:overflow-y-auto lg:pr-1">
             <CartItemList onOpenSearch={() => openSearchModal()} />
           </div>
 
@@ -410,7 +417,9 @@ export default function POSPage(): JSX.Element {
                   </div>
                 )}
 
-                <div className="flex items-baseline justify-between border-t border-border pt-2">
+                {/* En el celular el total, "Ver" y "Cobrar" están siempre a la
+                    vista en la barra de cobro: no se repiten aquí. */}
+                <div className="hidden items-baseline justify-between border-t border-border pt-2 lg:flex">
                   <span className="text-base font-black text-text-primary">
                     TOTAL A PAGAR:
                   </span>
@@ -424,7 +433,7 @@ export default function POSPage(): JSX.Element {
                   type="button"
                   onClick={handlePreviewInvoice}
                   disabled={cart.length === 0}
-                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl border border-border bg-surface-alt py-2.5 text-xs font-bold text-primary hover:bg-surface-dark hover:text-text-inverse active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
+                  className="mt-3 hidden w-full items-center justify-center gap-2 rounded-2xl border border-border lg:flex bg-surface-alt py-2.5 text-xs font-bold text-primary hover:bg-surface-dark hover:text-text-inverse active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4">
                     <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
@@ -437,7 +446,7 @@ export default function POSPage(): JSX.Element {
                 <button
                   type="button"
                   onClick={handleOpenPaymentModal}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-primary py-3.5 text-base font-black text-primary-fg shadow-lg hover:bg-primary-dark active:scale-95 transition-all"
+                  className="mt-2 hidden w-full items-center justify-center gap-2 rounded-2xl bg-primary py-3.5 lg:flex text-base font-black text-primary-fg shadow-lg hover:bg-primary-dark active:scale-95 transition-all"
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-5 w-5">
                     <rect x="2" y="5" width="20" height="14" rx="2" />
@@ -451,28 +460,28 @@ export default function POSPage(): JSX.Element {
         </section>
       </main>
 
-      {/* Barra Inferior Flotante en Móviles (< lg) para Cobro Rápido */}
+      {/* Barra de cobro en celular (< lg): encima de la barra de secciones. */}
       {cart.length > 0 && (
         <aside
           aria-label="Resumen de compra y pago rápido"
-          className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-surface-dark px-4 py-3 text-text-inverse shadow-2xl lg:hidden"
+          className="fixed inset-x-0 bottom-[var(--app-bottom)] z-40 border-t border-border bg-surface px-4 py-2 shadow-[0_-6px_20px_rgba(0,0,0,0.06)] lg:hidden"
         >
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <div className="text-[10px] font-bold uppercase text-text-muted">
-                {cart.length} ítems • {totals.itemCount} unds
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-text-muted">
+                {cart.length} {cart.length === 1 ? "producto" : "productos"} · {totals.itemCount} unds
               </div>
-              <div className="text-xl font-black text-primary">
+              <div className="truncate text-xl font-black leading-tight tabular-nums text-text-primary">
                 {formatMoneyFull(totals.total)}
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={handlePreviewInvoice}
                 disabled={cart.length === 0}
-                className="rounded-xl border border-surface-dark-alt bg-surface-dark-alt px-3 py-2.5 text-xs font-bold text-text-inverse hover:bg-surface-dark active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100"
+                className="h-12 rounded-2xl border border-border bg-surface-alt px-4 text-sm font-bold text-text-secondary transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
                 title="Previsualizar factura (sin imprimir)"
               >
                 Ver
@@ -481,7 +490,7 @@ export default function POSPage(): JSX.Element {
               <button
                 type="button"
                 onClick={handleOpenPaymentModal}
-                className="flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-sm font-black text-primary-fg shadow-md active:scale-95 transition-all"
+                className="flex h-12 items-center gap-2 rounded-2xl bg-primary px-6 text-base font-black text-primary-fg transition-all active:scale-95"
               >
                 <span>Cobrar</span>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-4 w-4">

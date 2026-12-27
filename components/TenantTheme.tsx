@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useAuthStore } from "@/lib/auth/store";
 import { getTenantDisplay } from "@/lib/tenant/config";
+import { COLOR_BARRA_APP, hrefManifest, iconoApp } from "@/lib/pwa/manifest";
 
 /**
  * Aplica las CSS variables de color del tenant activo al :root.
@@ -30,34 +31,43 @@ export function TenantTheme(): null {
     root.style.setProperty("--color-accent-light", lighten(cfg.accent, 0.1));
     root.style.setProperty("--color-chart-1", cfg.color);
 
-    // Theme color para mobile status bar (iOS/Android PWA)
-    let meta = document.querySelector('meta[name="theme-color"]');
-    if (!meta) {
-      meta = document.createElement("meta");
-      meta.setAttribute("name", "theme-color");
-      document.head.appendChild(meta);
-    }
-    meta.setAttribute("content", cfg.color);
+    // Barra de estado del teléfono: continúa la cabecera clara de la app.
+    setMeta("theme-color", COLOR_BARRA_APP);
+    // Al instalarla, la app lleva el nombre y el ícono del negocio activo.
+    setMeta("apple-mobile-web-app-title", cfg.name);
+    setLink("manifest", hrefManifest(currentTenant));
     document.title = cfg.name;
     applyTenantFavicon(cfg.favicon);
+    setLink("apple-touch-icon", iconoApp(currentTenant));
   }, [currentTenant]);
 
   return null;
 }
 
+function setMeta(name: string, content: string): void {
+  let meta = document.querySelector(`meta[name="${name}"]`);
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.setAttribute("name", name);
+    document.head.appendChild(meta);
+  }
+  meta.setAttribute("content", content);
+}
+
+function setLink(rel: string, href: string): HTMLLinkElement {
+  let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+  if (!link) {
+    link = document.createElement("link");
+    link.rel = rel;
+    document.head.appendChild(link);
+  }
+  link.href = href;
+  return link;
+}
+
 function applyTenantFavicon(href: string): void {
-  const rels = ["icon", "shortcut icon", "apple-touch-icon"] as const;
-  for (const rel of rels) {
-    let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
-    if (!link) {
-      link = document.createElement("link");
-      link.rel = rel;
-      document.head.appendChild(link);
-    }
-    if (rel !== "apple-touch-icon") {
-      link.type = "image/png";
-    }
-    link.href = href;
+  for (const rel of ["icon", "shortcut icon"]) {
+    setLink(rel, href).type = "image/png";
   }
 }
 

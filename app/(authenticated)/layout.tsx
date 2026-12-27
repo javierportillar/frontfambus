@@ -14,6 +14,7 @@ import { ServerLoadingBanner } from "@/components/ServerLoadingBanner";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { AssistantLauncher } from "@/components/chat/AssistantLauncher";
 import { ChatDrawer } from "@/components/chat/ChatDrawer";
+import { GuiaInstalar, InvitacionInstalar } from "@/components/pwa/InstalarApp";
 import { fetchMe } from "@/lib/api/hooks";
 import { canAccessPath, resolvePathAccess } from "@/lib/auth/access";
 import { useVisualViewport } from "@/lib/hooks/useVisualViewport";
@@ -55,6 +56,16 @@ export default function AuthenticatedLayout({
   const [assistantDrawerOpen, setAssistantDrawerOpen] = useState(false);
   const viewport = useVisualViewport();
   const fullPageAssistant = pathname === "/chat";
+
+  // Con el teclado del celular abierto, las ventanas de la caja usan sólo lo que
+  // queda a la vista (ver .app-dialog): "Cobrar" no se esconde detrás.
+  useEffect(() => {
+    if (viewport.height <= 0) return;
+    const raiz = document.documentElement;
+    raiz.style.setProperty("--app-visible-h", `${viewport.height}px`);
+    raiz.style.setProperty("--app-visible-top", `${viewport.offsetTop}px`);
+    raiz.toggleAttribute("data-teclado", window.innerHeight - viewport.height > 150);
+  }, [viewport.height, viewport.offsetTop]);
 
   const items = useMemo(() => {
     // Todos los no-admin usan el mismo menú completo; los módulos del usuario
@@ -201,11 +212,12 @@ export default function AuthenticatedLayout({
         </main>
       ) : (
         <main
-          className={`w-full min-w-0 overflow-x-clip transition-all duration-200 ${
+          className={`w-full min-w-0 overflow-x-clip pl-[var(--safe-left)] pr-[var(--safe-right)] transition-all duration-200 ${
             sidebarExpanded ? "lg:pl-60" : "lg:pl-16"
           }`}
         >
-          <div className="mx-auto w-full min-w-0 max-w-[1800px] px-4 pb-20 pt-4 lg:px-6 lg:pb-8">
+          <InvitacionInstalar />
+          <div className="mx-auto w-full min-w-0 max-w-[1800px] px-4 pb-[calc(var(--app-bottom)+1.5rem)] pt-4 lg:px-6 lg:pb-8">
             {content}
           </div>
         </main>
@@ -217,6 +229,7 @@ export default function AuthenticatedLayout({
         onOpen={() => setAssistantDrawerOpen(true)}
       />
       <ChatDrawer open={assistantDrawerOpen} onClose={() => setAssistantDrawerOpen(false)} />
+      <GuiaInstalar />
     </>
   );
 }

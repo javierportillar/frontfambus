@@ -110,7 +110,7 @@ function LoginForm(): JSX.Element {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4">
+    <main className="flex min-h-dvh items-center justify-center px-4">
       <div className="w-full max-w-sm">
         <div className="mb-8 text-center">
           <div
@@ -172,7 +172,7 @@ function LoginForm(): JSX.Element {
 // sino falla el build. Envolvemos el formulario.
 export default function LoginPage(): JSX.Element {
   return (
-    <Suspense fallback={<main className="flex min-h-screen items-center justify-center px-4" />}>
+    <Suspense fallback={<main className="flex min-h-dvh items-center justify-center px-4" />}>
       <LoginForm />
     </Suspense>
   );

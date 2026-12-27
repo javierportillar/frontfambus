@@ -260,7 +260,7 @@ export function VentasAbiertas(): JSX.Element {
                   onClick={() => pedirDescartar(venta)}
                   aria-label={`Descartar ${nombre}`}
                   title="Descartar esta venta (no se factura)"
-                  className="mr-1 self-center rounded-md px-1.5 py-1 text-sm leading-none text-text-muted hover:bg-rose-50 hover:text-rose-600"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center self-center rounded-md text-sm leading-none max-lg:text-lg lg:mr-1 lg:h-auto lg:w-auto lg:px-1.5 lg:py-1 text-text-muted hover:bg-rose-50 hover:text-rose-600"
                 >
                   ×
                 </button>
@@ -281,7 +281,7 @@ export function VentasAbiertas(): JSX.Element {
               ? `Máximo ${MAX_VENTAS_ABIERTAS} ventas abiertas: cobra o descarta una`
               : "Abrir otra venta; la actual queda en espera (F2)"
           }
-          className={`mb-1 ml-1 flex shrink-0 items-center gap-1.5 self-center rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+          className={`mb-1 ml-1 flex shrink-0 items-center gap-1.5 self-center rounded-lg border px-3 py-2 text-xs font-bold lg:px-2.5 lg:py-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
             arrastrando
               ? "border-dashed border-primary/60 text-primary"
               : "border-border text-primary hover:border-primary/50 hover:bg-surface-alt"
@@ -289,7 +289,7 @@ export function VentasAbiertas(): JSX.Element {
         >
           <span aria-hidden="true">+</span>
           <span>{arrastrando ? "Separar en venta nueva" : "Nueva venta"}</span>
-          <kbd className="hidden rounded border border-border bg-surface-alt px-1 font-mono text-[10px] text-text-muted sm:inline">
+          <kbd className="hidden rounded border border-border bg-surface-alt px-1 font-mono text-[10px] text-text-muted lg:inline">
             F2
           </kbd>
         </button>

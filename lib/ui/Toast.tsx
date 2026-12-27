@@ -51,7 +51,7 @@ export function ToastProvider({
   return (
     <ToastContext.Provider value={{ addToast }}>
       {children}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-50 flex flex-col items-center gap-2 pt-4">
+      <div className="pointer-events-none fixed inset-x-0 top-0 z-50 flex flex-col items-center gap-2 px-4 pt-[calc(var(--safe-top)+1rem)]">
         {toasts.map((t) => (
           <div
             key={t.id}

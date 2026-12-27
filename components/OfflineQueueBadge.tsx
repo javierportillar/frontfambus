@@ -32,7 +32,7 @@ export function OfflineQueueBadge(): JSX.Element | null {
   if (count === 0) return null;
 
   return (
-    <div className="fixed bottom-20 right-4 z-50 flex items-center gap-2 rounded-full bg-amber-400 px-3 py-1.5 text-xs font-medium text-amber-900 shadow-lg">
+    <div className="fixed bottom-[calc(var(--app-bottom)+1.5rem)] right-4 lg:bottom-20 z-50 flex items-center gap-2 rounded-full bg-amber-400 px-3 py-1.5 text-xs font-medium text-amber-900 shadow-lg">
       <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <circle cx="12" cy="12" r="10" />
         <polyline points="12,6 12,12 16,14" />

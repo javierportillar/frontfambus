@@ -193,7 +193,7 @@ export default function DianConsolePage(): JSX.Element {
   };
 
   return (
-    <div className="space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div className="space-y-6 lg:px-8 lg:py-6">
       {/* ─── Cabecera de la Consola ──────────────────────────────── */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-5">
         <div>
@@ -272,7 +272,7 @@ export default function DianConsolePage(): JSX.Element {
       )}
 
       {/* ─── 4 KPI Summary Cards ─────────────────────────────────── */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
         {/* Total Documentos */}
         <Card className="p-4 bg-surface border-border hover:border-primary/40 transition-all">
           <Stat

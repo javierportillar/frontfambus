@@ -1157,7 +1157,7 @@ export function PaymentModal({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      className="ops-readable pos-payment-dialog fixed inset-0 z-50 m-auto flex h-[94vh] max-h-[880px] w-[96vw] max-w-none flex-col sm:w-[90vw] overflow-hidden rounded-3xl border border-border bg-surface text-text-primary shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
+      className="ops-readable app-dialog pos-payment-dialog fixed inset-0 z-50 m-auto flex max-w-none flex-col overflow-hidden bg-surface lg:h-[94vh] lg:max-h-[880px] lg:w-[90vw] lg:rounded-3xl lg:border lg:border-border text-text-primary shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm p-0 animate-in fade-in zoom-in-95 duration-150"
       onCancel={(e) => {
         e.preventDefault();
         cerrarCobro();
@@ -1172,21 +1172,21 @@ export function PaymentModal({
       }}
     >
       {/* Cabecera: título y total en una sola franja para dejar el alto al pago */}
-      <div className="pos-payment-header shrink-0 border-b border-border bg-surface-dark px-5 py-4 text-text-inverse sm:px-6">
-        <div className="pos-payment-header-main flex flex-wrap items-center gap-x-4 gap-y-3">
-          <div className="pos-payment-header-icon order-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-fg shadow-md">
+      <div className="pos-payment-header shrink-0 border-b border-border bg-surface px-4 pb-3 pt-2 text-text-primary lg:bg-surface-dark lg:px-6 lg:py-4 lg:text-text-inverse">
+        <div className="pos-payment-header-main flex flex-wrap items-center gap-x-4 gap-y-1 lg:gap-y-3">
+          <div className="pos-payment-header-icon order-1 hidden lg:flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-fg shadow-md">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} className="h-5 w-5">
               <rect x="2" y="5" width="20" height="14" rx="2" />
               <line x1="2" y1="10" x2="22" y2="10" />
             </svg>
           </div>
           <div className="order-2 min-w-0 flex-1">
-            <h2 id={titleId} className="pos-payment-header-title text-xl font-black tracking-tight text-text-inverse leading-tight">
+            <h2 id={titleId} className="pos-payment-header-title text-lg font-black tracking-tight leading-tight lg:text-xl">
               Finalizar Venta y Cobro
             </h2>
             <p className="pos-payment-header-subtitle text-sm text-text-muted">
               {minimizable && (
-                <span className="font-bold text-text-inverse">{nombreVenta} · </span>
+                <span className="font-bold text-text-secondary lg:text-text-inverse">{nombreVenta} · </span>
               )}
               {cart.length} {cart.length === 1 ? "ítem" : "ítems"} •{" "}
               {totals.itemCount % 1 === 0 ? totals.itemCount : Number(totals.itemCount.toFixed(3))}{" "}
@@ -1195,11 +1195,11 @@ export function PaymentModal({
           </div>
 
           {/* Total a cobrar: siempre visible, aunque el cuerpo haga scroll */}
-          <div className="pos-payment-total-card order-4 w-full rounded-2xl bg-surface-dark-alt/80 px-4 py-2.5 sm:order-3 sm:w-auto sm:bg-transparent sm:p-0 sm:text-right">
+          <div className="pos-payment-total-card order-4 w-full rounded-2xl bg-primary/5 px-4 py-2.5 lg:order-3 lg:w-auto lg:bg-transparent lg:p-0 lg:text-right">
             <span className="pos-payment-total-label block text-xs font-bold uppercase tracking-widest text-text-muted">
               Total a Cobrar
             </span>
-            <div className="pos-payment-total-amount text-4xl font-black leading-tight tracking-tight text-primary tabular-nums sm:text-5xl">
+            <div className="pos-payment-total-amount text-4xl font-black leading-tight tracking-tight text-primary tabular-nums lg:text-5xl lg:text-text-inverse">
               {formatMoneyFull(totals.total)}
             </div>
             <div className="pos-payment-total-details flex flex-wrap gap-x-3 text-xs text-text-muted sm:justify-end lg:hidden">
@@ -1213,13 +1213,13 @@ export function PaymentModal({
             </div>
           </div>
 
-          <div className="order-3 flex items-center gap-1 self-start sm:order-4 sm:self-center">
+          <div className="order-3 -mr-2 flex items-center gap-1 self-start lg:order-4 lg:mr-0 lg:self-center">
             {minimizable && (
               <button
                 type="button"
                 onClick={handleMinimizar}
                 disabled={isSubmitting}
-                className="rounded-lg p-1.5 text-text-muted hover:bg-surface-dark-alt hover:text-text-inverse disabled:opacity-40"
+                className="rounded-lg p-2.5 text-text-muted disabled:opacity-40 lg:p-1.5 lg:hover:bg-surface-dark-alt lg:hover:text-text-inverse"
                 aria-label="Minimizar el cobro (queda en espera)"
                 title="Minimizar: el cobro queda en espera y sigues con otra venta (F2)"
               >
@@ -1231,7 +1231,7 @@ export function PaymentModal({
             <button
               type="button"
               onClick={cerrarCobro}
-              className="rounded-lg p-1.5 text-text-muted hover:bg-surface-dark-alt hover:text-text-inverse"
+              className="rounded-lg p-2.5 text-text-muted lg:p-1.5 lg:hover:bg-surface-dark-alt lg:hover:text-text-inverse"
               aria-label="Cerrar modal de cobro"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-6 w-6">
@@ -2573,7 +2573,7 @@ export function PaymentModal({
       </div>
 
       {/* Pie: errores del cobro y botones siempre a la vista */}
-      <div className="pos-payment-footer shrink-0 border-t border-border bg-surface-alt px-5 py-4 sm:px-6">
+      <div className="pos-payment-footer shrink-0 border-t border-border bg-surface px-4 pb-[calc(var(--safe-bottom)+0.75rem)] pt-3 lg:bg-surface-alt lg:px-6 lg:py-4">
         {errorMessage && (
           <div
             role="alert"
@@ -2582,13 +2582,13 @@ export function PaymentModal({
             {errorMessage}
           </div>
         )}
-        <div className="pos-payment-footer-actions flex flex-col items-center justify-between gap-3 sm:flex-row">
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+        <div className="pos-payment-footer-actions flex flex-col-reverse items-center justify-between gap-2.5 lg:flex-row lg:gap-3">
+          <div className="pos-payment-footer-secundario flex w-full gap-2 lg:w-auto">
             <button
               type="button"
               onClick={cerrarCobro}
               title="Cancela este cobro y vuelve al carrito de esta venta para cambiarla"
-              className="w-full sm:w-auto rounded-xl border border-border bg-surface px-5 py-3 text-sm font-bold text-text-secondary hover:bg-surface-alt transition-colors"
+              className="h-11 flex-1 whitespace-nowrap rounded-xl border border-border bg-surface px-3 text-sm font-bold text-text-secondary transition-colors hover:bg-surface-alt lg:h-auto lg:flex-none lg:px-5 lg:py-3"
             >
               Volver al carrito
             </button>
@@ -2598,21 +2598,23 @@ export function PaymentModal({
                 onClick={handleMinimizar}
                 disabled={isSubmitting}
                 title="El cobro queda en espera (la verificación sigue) y la caja pasa a otra venta"
-                className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-surface px-5 py-3 text-sm font-bold text-primary hover:bg-primary/5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                className="flex h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-primary/40 bg-surface px-3 text-sm font-bold text-primary transition-colors hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-50 lg:h-auto lg:flex-none lg:px-5 lg:py-3"
               >
-                <span>Minimizar y atender otra venta</span>
-                <kbd className="hidden rounded border border-border bg-surface-alt px-1 font-mono text-[10px] text-text-muted sm:inline">
+                <span>
+                  Minimizar<span className="sr-only lg:not-sr-only"> y atender otra venta</span>
+                </span>
+                <kbd className="hidden rounded border border-border bg-surface-alt px-1 font-mono text-[10px] text-text-muted lg:inline">
                   F2
                 </kbd>
               </button>
             )}
           </div>
 
-          <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:items-center sm:gap-4">
+          <div className="flex w-full flex-col items-stretch gap-2 lg:w-auto lg:flex-row lg:items-center lg:gap-4">
             <span
               aria-live="polite"
               data-testid="pos-payment-aviso"
-              className={`text-center text-sm font-bold sm:text-right ${
+              className={`text-center text-sm font-bold empty:hidden lg:text-right ${
                 avisoCobro?.tono === "error"
                   ? "text-rose-700"
                   : avisoCobro?.tono === "listo"
@@ -2626,7 +2628,7 @@ export function PaymentModal({
               type="button"
               disabled={isSubmitting || !puedeCobrar}
               onClick={handleConfirmSale}
-              className={`flex w-full items-center justify-center gap-2 rounded-xl px-8 py-3.5 text-base font-black text-primary-fg shadow-lg transition-all sm:w-auto ${
+              className={`flex h-13 w-full items-center justify-center gap-2 rounded-2xl px-8 text-base font-black text-primary-fg transition-all lg:h-auto lg:w-auto lg:rounded-xl lg:py-3.5 lg:shadow-lg ${
                 isSubmitting || !puedeCobrar
                   ? "bg-primary/50 cursor-not-allowed opacity-75"
                   : "bg-primary hover:bg-primary-dark active:scale-95"

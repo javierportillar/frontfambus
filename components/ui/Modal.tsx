@@ -56,7 +56,7 @@ export function Modal({ isOpen, onClose, title, children, maxWidth = "max-w-3xl"
       {/* Dialog */}
       <div
         ref={dialogRef}
-        className={`relative z-10 w-full ${maxWidth} max-h-[90vh] overflow-hidden rounded-2xl bg-white shadow-2xl flex flex-col`}
+        className={`relative z-10 w-full ${maxWidth} max-h-[90dvh] overflow-hidden rounded-2xl bg-white shadow-2xl flex flex-col`}
       >
         {/* Header */}
         {(title || true) && (

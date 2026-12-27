@@ -42,11 +42,12 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
   return (
     <div
       ref={filaRef}
-      className={`group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 rounded-xl border border-border bg-surface p-2 shadow-xs transition-colors hover:border-border-strong xl:gap-3 xl:px-3 ${COLUMNAS_XL}`}
+      className={`group relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2.5 rounded-2xl border border-border bg-surface p-3 shadow-xs transition-colors hover:border-border-strong xl:gap-3 xl:rounded-xl xl:px-3 xl:py-2 ${COLUMNAS_XL}`}
     >
-      {/* En pantallas anchas todo va en una sola línea: código, nombre, marca e IVA */}
-      <div className="min-w-0 xl:flex xl:items-center xl:gap-2">
-        <div className="flex min-w-0 items-center gap-2 xl:flex-1">
+      {/* En el celular el nombre va primero, a todo el ancho, y el código debajo.
+          En pantallas anchas todo va en una sola línea: código, nombre, marca e IVA */}
+      <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 pr-20 lg:block xl:col-span-1 xl:flex xl:flex-nowrap xl:pr-0">
+        <div className="contents min-w-0 items-center gap-2 lg:flex xl:flex-1">
           {/* Asa para arrastrar la línea a otra venta (con mouse). Con teclado
               o pantalla táctil se usa el botón "Mover". */}
           <span
@@ -69,15 +70,15 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
               <circle cx="7.5" cy="13" r="1.3" />
             </svg>
           </span>
-          <span className="shrink-0 rounded bg-surface-alt px-1.5 py-0.5 font-mono text-[10px] font-bold text-text-secondary">
+          <span className="order-2 max-w-full shrink-0 truncate rounded bg-surface-alt px-1.5 py-0.5 font-mono text-[10px] font-bold text-text-secondary max-md:text-[11px] lg:order-none">
             {item.product.sku}
           </span>
-          <h4 className="line-clamp-2 min-w-0 flex-1 break-words text-sm font-bold leading-tight text-text-primary xl:truncate">
+          <h4 className="line-clamp-2 min-w-0 basis-full break-words text-sm font-bold leading-tight text-text-primary max-md:text-[0.9375rem] max-md:leading-snug lg:flex-1 lg:basis-0 xl:truncate">
             {item.product.name}
           </h4>
         </div>
         {(item.product.brand || item.vatPct > 0) && (
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-text-muted xl:mt-0 xl:shrink-0 xl:flex-nowrap">
+          <div className="order-3 flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-text-muted lg:order-none lg:mt-1 xl:mt-0 xl:shrink-0 xl:flex-nowrap">
             {item.product.brand && (
               <span className="truncate xl:max-w-[7rem]" title={item.product.brand}>
                 {item.product.brand}
@@ -92,12 +93,12 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
         )}
       </div>
 
-      <div className="col-start-2 row-start-1 flex items-center justify-end gap-0.5 xl:col-start-6 xl:row-start-1">
+      <div className="absolute right-1.5 top-1.5 flex items-center justify-end gap-0.5 xl:static xl:col-start-6 xl:row-start-1">
       <MoverLineaMenu item={item} />
       <button
         type="button"
         onClick={() => removeItem(item.id)}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-rose-50 hover:text-rose-600"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-text-muted transition-colors hover:bg-rose-50 hover:text-rose-600 lg:h-8 lg:w-8"
         title="Eliminar producto del carrito"
         aria-label={`Eliminar ${item.product.name}`}
       >
@@ -108,7 +109,7 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
       </div>
 
       <div className="col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 xl:col-start-2 xl:row-start-1 xl:flex-nowrap">
-        <label htmlFor={`price-${item.id}`} className="text-[10px] font-medium text-text-muted xl:hidden">
+        <label htmlFor={`price-${item.id}`} className="sr-only text-[10px] font-medium text-text-muted max-lg:text-xs sm:not-sr-only xl:hidden">
           Unitario
         </label>
         <div className="inline-flex items-center">
@@ -116,6 +117,7 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
           <input
             id={`price-${item.id}`}
             type="number"
+            inputMode="decimal"
             step="any"
             min="0"
             value={priceText}
@@ -130,7 +132,7 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
               if (Number.isNaN(price) || price < 0) setPriceText(String(Number(item.valuni) || 0));
               else updateUnitPrice(item.id, price);
             }}
-            className={`h-8 w-24 rounded-lg border px-2 text-xs font-bold tabular-nums text-text-primary focus:border-primary focus:bg-surface focus:outline-none xl:w-20 ${
+            className={`h-10 w-28 rounded-lg border px-2.5 lg:h-8 lg:w-24 lg:px-2 text-xs font-bold tabular-nums text-text-primary focus:border-primary focus:bg-surface focus:outline-none xl:w-20 ${
               precioModificado
                 ? "border-amber-400 bg-amber-500/10"
                 : "border-border bg-surface-alt"
@@ -150,7 +152,7 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
               setPriceText(String(precioCatalogo));
               updateUnitPrice(item.id, precioCatalogo);
             }}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-800 transition-colors hover:bg-amber-500/30"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 lg:h-8 lg:w-8 text-amber-800 transition-colors hover:bg-amber-500/30"
             title={`Restaurar precio de catálogo (${formatMoneyFull(precioCatalogo)})`}
             aria-label={`Restaurar precio de catálogo de ${item.product.name} (${formatMoneyFull(precioCatalogo)})`}
           >
@@ -162,16 +164,16 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
         )}
       </div>
 
-      {/* Móvil: descuento y cantidad comparten una fila a todo el ancho. En xl el
-          envoltorio desaparece (contents) y cada uno toma su columna. */}
-      <div className="col-span-2 row-start-3 flex flex-wrap items-center justify-between gap-2 xl:contents">
-        <label className="flex items-center gap-2 xl:col-start-3 xl:row-start-1">
-          <span className="text-[10px] font-medium text-text-muted xl:hidden">Desc.</span>
+      {/* Móvil: precio y descuento en una fila; cantidad y total en la siguiente,
+          donde el pulgar los alcanza. En xl cada uno toma su columna. */}
+      <div className="contents">
+        <label className="col-start-2 row-start-2 flex items-center gap-2 justify-self-end xl:col-start-3 xl:row-start-1 xl:justify-self-auto">
+          <span className="text-[10px] font-medium text-text-muted max-lg:text-xs xl:hidden">Desc.</span>
           <select
             id={`discount-${item.id}`}
             value={item.discountPct}
             onChange={(e) => updateDiscount(item.id, Number(e.target.value))}
-            className="h-8 min-w-0 rounded-lg border border-border bg-surface-alt px-1.5 text-xs font-bold text-text-secondary focus:border-primary focus:outline-none"
+            className="h-10 min-w-0 rounded-lg border border-border bg-surface-alt px-1.5 text-xs font-bold max-lg:pl-2 max-lg:pr-7 lg:h-8 text-text-secondary focus:border-primary focus:outline-none"
             title="Aplicar descuento a esta línea"
           >
             <option value={0}>0%</option>
@@ -182,9 +184,8 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
           </select>
         </label>
 
-        <div className="flex items-center gap-2 xl:col-start-4 xl:row-start-1">
-          <span className="text-[10px] font-medium text-text-muted xl:hidden">Cant.</span>
-          <div className="flex items-center rounded-lg border border-border bg-surface-alt p-0.5">
+        <div className="col-start-1 row-start-3 flex min-w-0 items-center gap-2 xl:col-start-4 xl:row-start-1">
+          <div className="flex shrink-0 items-center rounded-xl border border-border bg-surface-alt p-0.5 lg:rounded-lg">
             <button
               type="button"
               onClick={() => {
@@ -192,13 +193,14 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
                 setQtyText(String(next));
                 updateQuantity(item.id, next);
               }}
-              className="flex h-7 w-7 items-center justify-center rounded-md font-bold text-text-secondary transition-all hover:bg-surface hover:text-text-primary active:scale-95"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-lg font-bold text-text-secondary lg:h-7 lg:w-7 lg:rounded-md lg:text-base transition-all hover:bg-surface hover:text-text-primary active:scale-95"
               aria-label="Disminuir cantidad"
             >
               -
             </button>
             <input
               type="number"
+              inputMode="decimal"
               step="any"
               min="0.001"
               value={qtyText}
@@ -216,7 +218,7 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
                   updateQuantity(item.id, fallback);
                 } else updateQuantity(item.id, value);
               }}
-              className="h-7 w-10 bg-transparent text-center text-xs font-black tabular-nums text-text-primary [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              className="h-10 w-10 bg-transparent lg:h-7 lg:w-10 text-center text-xs font-black tabular-nums text-text-primary [appearance:textfield] focus:outline-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               aria-label={`Cantidad en ${unidad}`}
             />
             <button
@@ -226,14 +228,14 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
                 setQtyText(String(next));
                 updateQuantity(item.id, next);
               }}
-              className="flex h-7 w-7 items-center justify-center rounded-md font-bold text-text-secondary transition-all hover:bg-surface hover:text-text-primary active:scale-95"
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-lg font-bold text-text-secondary lg:h-7 lg:w-7 lg:rounded-md lg:text-base transition-all hover:bg-surface hover:text-text-primary active:scale-95"
               aria-label="Aumentar cantidad"
             >
               +
             </button>
           </div>
           <span
-            className="max-w-16 truncate text-xs font-bold uppercase text-text-secondary xl:w-16"
+            className="min-w-0 truncate text-xs font-bold uppercase text-text-muted xl:w-16 xl:max-w-16 xl:text-text-secondary"
             title={`Unidad de medida: ${unidad}`}
           >
             {unidad}
@@ -241,9 +243,9 @@ function CartItemRow({ item }: { item: CartItem }): JSX.Element {
         </div>
       </div>
 
-      <div className="col-start-2 row-start-2 whitespace-nowrap text-right xl:col-start-5 xl:row-start-1">
-        <span className="mr-1 text-[10px] font-medium text-text-muted xl:hidden">Total</span>
-        <span className="text-sm font-black tabular-nums text-primary">
+      <div className="col-start-2 row-start-3 whitespace-nowrap text-right xl:col-start-5 xl:row-start-1">
+        <span className="sr-only xl:hidden">Total</span>
+        <span className="text-sm font-black tabular-nums text-primary max-lg:text-lg">
           {formatMoneyFull(item.totdet)}
         </span>
       </div>
@@ -257,7 +259,7 @@ export function CartItemList({ onOpenSearch }: CartItemListProps): JSX.Element {
 
   if (cart.length === 0) {
     return (
-      <div className="flex h-full min-h-[320px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-surface p-8 text-center">
+      <div className="flex h-full min-h-[320px] flex-col items-center justify-center rounded-2xl bg-surface p-6 text-center lg:border-2 lg:border-dashed lg:border-border lg:p-8">
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10 text-primary mb-4 shadow-inner">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-8 w-8">
             <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
@@ -271,13 +273,13 @@ export function CartItemList({ onOpenSearch }: CartItemListProps): JSX.Element {
           <button
             type="button"
             onClick={onOpenSearch}
-            className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-fg shadow-sm hover:bg-primary-dark active:scale-95 transition-all"
+            className="flex h-12 items-center gap-2 rounded-2xl bg-primary px-6 text-sm font-bold max-lg:text-base lg:h-auto lg:rounded-xl lg:px-4 lg:py-2.5 text-primary-fg shadow-sm hover:bg-primary-dark active:scale-95 transition-all"
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4">
               <circle cx="11" cy="11" r="8" />
               <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
             </svg>
-            Ver catálogo [F7]
+            Ver catálogo<span className="hidden lg:inline">[F7]</span>
           </button>
         </div>
       </div>
@@ -288,7 +290,7 @@ export function CartItemList({ onOpenSearch }: CartItemListProps): JSX.Element {
     <div className="flex flex-col gap-2">
       {/* Barra superior de lista */}
       <div className="flex items-center justify-between px-1">
-        <span className="text-xs font-bold uppercase tracking-wider text-text-muted">
+        <span className="text-xs font-bold text-text-muted lg:uppercase lg:tracking-wider">
           Detalle de Líneas ({cart.length})
         </span>
         <button
@@ -298,7 +300,7 @@ export function CartItemList({ onOpenSearch }: CartItemListProps): JSX.Element {
               clearCart();
             }
           }}
-          className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline"
+          className="-mr-2 h-9 px-2 text-xs font-semibold text-rose-600 hover:text-rose-700 hover:underline max-lg:text-sm lg:mr-0 lg:h-auto lg:px-0"
         >
           Vaciar todo
         </button>
@@ -316,7 +318,7 @@ export function CartItemList({ onOpenSearch }: CartItemListProps): JSX.Element {
       </div>
 
       {/* Lista compacta: una línea por producto en pantallas anchas. */}
-      <div className="space-y-1.5">
+      <div className="space-y-2 xl:space-y-1.5">
         {cart.map((item: CartItem) => (
           <CartItemRow key={item.id} item={item} />
         ))}

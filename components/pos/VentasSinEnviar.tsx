@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useAuthStore } from "@/lib/auth/store";
 import { EVENTO_PENDIENTES } from "@/lib/api/pos";
 import { formatMoneyFull } from "@/lib/format/currency";
@@ -10,6 +11,7 @@ import {
   REVISION_MS,
   type PendienteDeCaja,
 } from "@/lib/pos/ventasPendientes";
+import { CLASE_ACCION_POS, CLASE_CONTADOR_CERO } from "./estilos";
 
 function total(p: PendienteDeCaja): number {
   return Number(p.venta.totals?.total ?? 0);
@@ -168,12 +170,14 @@ function PanelSinEnviar({
           onClick={() => setAbierto(true)}
           aria-haspopup="dialog"
           title="Ventas cobradas en cualquier caja que no llegaron a SgHermes"
-          className="flex items-center gap-1.5 rounded-xl border border-surface-dark-alt bg-surface-dark-alt px-3 py-1.5 text-xs font-bold text-text-inverse hover:border-primary hover:text-primary"
+          className={CLASE_ACCION_POS}
         >
-          Sin enviar a SgHermes
+          <span>
+            Sin enviar<span className="sr-only lg:not-sr-only"> a SgHermes</span>
+          </span>
           <span
             className={`rounded-full px-1.5 text-[11px] ${
-              cantidad > 0 ? "bg-rose-600 text-white" : "bg-surface-dark text-text-muted"
+              cantidad > 0 ? "bg-rose-600 text-white" : CLASE_CONTADOR_CERO
             }`}
           >
             {ventas === null && problema ? "?" : cantidad}
@@ -181,7 +185,7 @@ function PanelSinEnviar({
         </button>
       )}
 
-      {abierto && (
+      {abierto && createPortal(
         <div
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-16"
           onMouseDown={(e) => {
@@ -193,7 +197,7 @@ function PanelSinEnviar({
             role="dialog"
             aria-modal="true"
             aria-labelledby="sin-enviar-titulo"
-            className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-surface p-4 text-text-primary shadow-xl"
+            className="max-h-[80dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-surface p-4 text-text-primary shadow-xl"
           >
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
@@ -309,7 +313,8 @@ function PanelSinEnviar({
               </ul>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

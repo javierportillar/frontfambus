@@ -127,7 +127,7 @@ export function PendingSalesPanel({
         aria-modal="true"
         aria-labelledby="pendientes-title"
         data-testid="pending-sales-panel"
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-surface text-text-primary shadow-2xl"
+        className="flex max-h-[85dvh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-surface text-text-primary shadow-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-3">

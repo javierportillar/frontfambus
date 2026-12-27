@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { useEsMovil } from "@/lib/hooks/useEsMovil";
 import { usePOSStore } from "@/lib/pos/store";
 import { confirmarConServidor, productoEnCatalogo, resolverEntrada } from "@/lib/pos/catalogo";
 import { playErrorTone, playSuccessBeep } from "./BarcodeScannerListener";
@@ -35,6 +36,8 @@ export function CartProductSearch({ tenant }: CartProductSearchProps): JSX.Eleme
   const openPaymentModal = usePOSStore((s) => s.openPaymentModal);
   const addItem = usePOSStore((s) => s.addItem);
   const hayProductos = usePOSStore((s) => s.cart.length > 0);
+
+  const esMovil = useEsMovil();
 
   const [value, setValue] = useState("");
   const [buscando, setBuscando] = useState(false);
@@ -168,11 +171,16 @@ export function CartProductSearch({ tenant }: CartProductSearchProps): JSX.Eleme
             }
           }}
           placeholder={
-            hayProductos
-              ? "Otro producto… o Enter para cobrar"
-              : "Nombre, referencia o código de barras…"
+            // En el celular no hay Enter ni cabe la ayuda larga.
+            esMovil
+              ? hayProductos
+                ? "Agregar otro producto…"
+                : "Nombre, código o referencia…"
+              : hayProductos
+                ? "Otro producto… o Enter para cobrar"
+                : "Nombre, referencia o código de barras…"
           }
-          className="h-11 w-full rounded-xl border border-border bg-surface-alt pl-10 pr-12 text-sm sm:pr-32 font-medium text-text-primary shadow-inner placeholder:text-text-muted focus:border-primary focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20"
+          className="h-12 w-full rounded-xl border lg:h-11 border-border bg-surface-alt pl-10 pr-12 text-sm sm:pr-32 font-medium text-text-primary shadow-inner placeholder:text-text-muted focus:border-primary focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20"
         />
         <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
           {buscando && (
@@ -183,7 +191,7 @@ export function CartProductSearch({ tenant }: CartProductSearchProps): JSX.Eleme
           <button
             type="button"
             onClick={() => abrirModal(value)}
-            className="flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-2 text-xs font-bold text-text-secondary hover:border-primary/50 hover:text-primary sm:px-2.5"
+            className="flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-bold text-text-secondary hover:border-primary/50 hover:text-primary lg:h-8"
             title="Abrir el catálogo de productos (F7)"
             aria-label="Abrir el catálogo de productos"
           >

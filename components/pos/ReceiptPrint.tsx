@@ -260,7 +260,7 @@ export function ReceiptPrint({
         }}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-in fade-in duration-150"
       >
-        <div className="flex max-h-[92vh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-border bg-surface shadow-2xl">
+        <div className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-border bg-surface shadow-2xl">
           {/* Barra de control superior (no se imprime) */}
           <div className="no-print flex items-center justify-between border-b border-border bg-surface-dark px-5 py-3.5 text-text-inverse">
             <div className="flex items-center gap-2">

@@ -264,7 +264,7 @@ export function BarcodeScannerListener({
       {notificationVisible && lastScanned && (
         <aside
           aria-live="polite"
-          className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 transform rounded-2xl border border-emerald-500/40 bg-surface-dark/95 px-4 py-3 text-text-inverse shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 duration-200"
+          className="fixed bottom-[calc(var(--app-bottom)+5rem)] left-1/2 lg:bottom-20 z-50 -translate-x-1/2 transform rounded-2xl border border-emerald-500/40 bg-surface-dark/95 px-4 py-3 text-text-inverse shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 duration-200"
         >
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-400">
@@ -295,7 +295,7 @@ export function BarcodeScannerListener({
         <aside
           role="alert"
           aria-live="assertive"
-          className="fixed bottom-20 left-1/2 z-50 -translate-x-1/2 transform rounded-2xl border border-rose-500/40 bg-surface-dark/95 px-4 py-3 text-text-inverse shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 duration-200"
+          className="fixed bottom-[calc(var(--app-bottom)+5rem)] left-1/2 lg:bottom-20 z-50 -translate-x-1/2 transform rounded-2xl border border-rose-500/40 bg-surface-dark/95 px-4 py-3 text-text-inverse shadow-2xl backdrop-blur-md animate-in fade-in slide-in-from-bottom-4 duration-200"
         >
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-400">

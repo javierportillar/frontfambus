@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useAuthStore } from "@/lib/auth/store";
 import { formatMoneyFull } from "@/lib/format/currency";
 import { puedeTraerVenta, usePOSStore, type VentaAbierta } from "@/lib/pos/store";
@@ -11,6 +12,7 @@ import {
   type VentaDeOtraCaja,
 } from "@/lib/pos/ventasCompartidas";
 import { nombreDeVenta, resumenDeVenta } from "@/components/pos/VentasAbiertas";
+import { CLASE_ACCION_POS, CLASE_CONTADOR_CERO } from "./estilos";
 
 /** "hace un momento", "hace 5 min", "hace 2 h". */
 export function haceCuanto(iso: string, ahora: number = Date.now()): string {
@@ -144,19 +146,21 @@ function PanelVentasDeOtrasCajas({ usuario }: { usuario: string }): JSX.Element 
             ? "Se ven con la PC del negocio encendida"
             : "Ventas en espera de las otras cajas"
         }
-        className="flex items-center gap-1.5 rounded-xl border border-surface-dark-alt bg-surface-dark-alt px-3 py-1.5 text-xs font-bold text-text-inverse hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50"
+        className={`${CLASE_ACCION_POS} disabled:cursor-not-allowed disabled:opacity-50`}
       >
-        En espera en otras cajas
+        <span>
+          En espera<span className="sr-only lg:not-sr-only"> en otras cajas</span>
+        </span>
         <span
           className={`rounded-full px-1.5 text-[11px] ${
-            cantidad > 0 ? "bg-amber-400 text-slate-900" : "bg-surface-dark text-text-muted"
+            cantidad > 0 ? "bg-amber-400 text-slate-900" : CLASE_CONTADOR_CERO
           }`}
         >
           {cantidad}
         </span>
       </button>
 
-      {abierto && (
+      {abierto && createPortal(
         <div
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-16"
           onMouseDown={(e) => {
@@ -168,7 +172,7 @@ function PanelVentasDeOtrasCajas({ usuario }: { usuario: string }): JSX.Element 
             role="dialog"
             aria-modal="true"
             aria-labelledby="otras-cajas-titulo"
-            className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-surface p-4 text-text-primary shadow-xl"
+            className="max-h-[80dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-border bg-surface p-4 text-text-primary shadow-xl"
           >
             <div className="mb-3 flex items-start justify-between gap-3">
               <div>
@@ -276,7 +280,8 @@ function PanelVentasDeOtrasCajas({ usuario }: { usuario: string }): JSX.Element 
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

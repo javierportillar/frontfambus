@@ -10,7 +10,10 @@ vi.mock("@/lib/auth/store", () => ({
 
 describe("TenantTheme", () => {
   beforeEach(() => {
-    document.head.innerHTML = '<link rel="icon" href="/icons/icon-192.svg" type="image/svg+xml" />';
+    document.head.innerHTML = 
+      '<link rel="icon" href="/icons/app-192.png" type="image/png" />' +
+      '<link rel="manifest" href="/app.webmanifest" crossorigin="use-credentials" />' +
+      '<meta name="theme-color" content="#F8F7F5" />';
     document.title = "";
   });
 
@@ -34,6 +37,21 @@ describe("TenantTheme", () => {
     const apple = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
     expect(icon?.getAttribute("href")).toBe("/tenants/masvital/favicon.png");
     expect(shortcut?.getAttribute("href")).toBe("/tenants/masvital/favicon.png");
-    expect(apple?.getAttribute("href")).toBe("/tenants/masvital/favicon.png");
+    expect(apple?.getAttribute("href")).toBe("/tenants/masvital/app-180.png");
+  });
+
+  it("deja lista la instalación con el nombre y el manifest del negocio", () => {
+    authState.currentTenant = "masvital";
+    render(<TenantTheme />);
+
+    const manifest = document.querySelectorAll<HTMLLinkElement>('link[rel="manifest"]');
+    expect(manifest).toHaveLength(1);
+    expect(manifest[0]?.getAttribute("href")).toBe("/app.webmanifest?negocio=masvital");
+    expect(manifest[0]?.getAttribute("crossorigin")).toBe("use-credentials");
+    expect(
+      document.querySelector('meta[name="apple-mobile-web-app-title"]')?.getAttribute("content"),
+    ).toBe("MasVital");
+    // Barra de estado clara, no del color de marca.
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe("#FFFFFF");
   });
 });
