@@ -479,6 +479,7 @@ export function BackendSourceCard(): JSX.Element {
           {nodes.map((node) => {
             const pres = getNodePresentation(node, tenantHosts);
             const host = formatUrlHost(node.url);
+            const isRender = node.id === "render";
             const freshTenantLabel =
               node.freshnessTenant === "masvital"
                 ? " · MasVital"
@@ -513,26 +514,30 @@ export function BackendSourceCard(): JSX.Element {
                     {host}
                   </p>
 
-                  {node.id !== "render" && (
-                    <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-surface/70 px-2 py-1.5 text-xs">
-                      <span className="text-text-muted">Commit de la API local</span>
-                      {node.deployedCommit ? (
-                        <a
-                          href={`https://github.com/javierportillar/motoshopData/commit/${node.deployedCommit}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          title={`SHA confirmado por Guardian: ${node.deployedCommit}`}
-                          className="font-mono font-semibold text-accent hover:underline"
-                        >
-                          {node.deployedCommit}
-                        </a>
-                      ) : (
-                        <span className="text-text-muted">
-                          {node.status === "online" ? "Sin dato" : "PC fuera de línea"}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-surface/70 px-2 py-1.5 text-xs">
+                    <span className="text-text-muted">
+                      {isRender ? "Commit de la API en la nube" : "Commit de la API local"}
+                    </span>
+                    {node.deployedCommit ? (
+                      <a
+                        href={`https://github.com/javierportillar/motoshopData/commit/${node.deployedCommit}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title={`SHA confirmado por ${isRender ? "Render" : "Guardian"}: ${node.deployedCommit}`}
+                        className="font-mono font-semibold text-accent hover:underline"
+                      >
+                        {node.deployedCommit}
+                      </a>
+                    ) : (
+                      <span className="text-text-muted">
+                        {node.status === "online"
+                          ? "Sin dato"
+                          : isRender
+                            ? "Nube fuera de línea"
+                            : "PC fuera de línea"}
+                      </span>
+                    )}
+                  </div>
 
                   {pres.detailNote && (
                     <p className="text-[0.75rem] leading-snug text-text-secondary mb-2.5">

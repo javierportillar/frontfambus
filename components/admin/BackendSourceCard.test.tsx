@@ -267,6 +267,7 @@ describe("BackendSourceCard", () => {
             statusCode: 200,
             latencyMs: 90,
             isActive: true,
+            deployedCommit: "7e7dfe12",
             hostedTenants: ["masvital", "motoshop"],
           },
           {
@@ -318,5 +319,12 @@ describe("BackendSourceCard", () => {
     expect(screen.getByText("Respaldo nube: ambos")).toBeInTheDocument();
     expect(screen.getByText("MasVital respaldado en Render (Nube)")).toBeInTheDocument();
     expect(screen.getByText("MotoShop respaldado en Render (Nube)")).toBeInTheDocument();
+
+    expect(screen.getByText("Commit de la API en la nube")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "7e7dfe12" })).toHaveAttribute(
+      "href",
+      "https://github.com/javierportillar/motoshopData/commit/7e7dfe12",
+    );
+    expect(screen.getAllByText("PC fuera de línea")).toHaveLength(2);
   });
 });
